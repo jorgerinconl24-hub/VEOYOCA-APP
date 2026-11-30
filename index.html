@@ -1364,7 +1364,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v126 · Filtro: entregados pendientes por cobrar';
+var APP_VERSION='v127 · Buscador de pedidos ya no se borra solo';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2521,6 +2521,25 @@ function goTab(tab,btn){
 }
 
 function renderHome(c){
+  // Si ya estabamos en Pedidos (llega un cambio del servidor y se redibuja), se conserva
+  // lo escrito en el buscador, el filtro, el foco y la posicion. Antes se borraba la
+  // busqueda a los pocos segundos y la lista volvia a mostrar todos los pedidos.
+  var _hb=document.getElementById('h-buscar'),_hk=null;
+  if(_hb){
+    var _he=document.getElementById('h-est');
+    _hk={q:_hb.value,est:_he?_he.value:'',foco:document.activeElement===_hb,s1:_hb.selectionStart,s2:_hb.selectionEnd,pos:_scrollGuardar()};
+  }
+  _renderHomeBase(c);
+  if(_hk){
+    var nb=document.getElementById('h-buscar'),ne=document.getElementById('h-est');
+    if(nb)nb.value=_hk.q;
+    if(ne&&_hk.est){ne.value=_hk.est;}
+    if(_hk.q||_hk.est)filtrarHome();
+    if(nb&&_hk.foco){try{nb.focus({preventScroll:true});nb.setSelectionRange(_hk.s1,_hk.s2);}catch(e){}}
+    _scrollRestaurar(_hk.pos);
+  }
+}
+function _renderHomeBase(c){
   var pends=DB.pedidos.filter(function(p){return p.estatus!=='ENTREGADO'&&p.estatus!=='ANULADO';});
   var venc=pends.filter(function(p){return clasif(p)==='vencido';}).length;
   var urg=pends.filter(function(p){return clasif(p)==='urgente';}).length;
