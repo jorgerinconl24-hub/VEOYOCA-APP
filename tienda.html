@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12233F">
+<meta name="description" content="Tienda VEOYOCA: pirámides, góndolas, refrigeración, vitrinas, checkouts y todo para equipar tu negocio.">
+<title>VEOYOCA · Tienda</title>
+<link rel="manifest" href="tienda-manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Tienda VEOYOCA para clientes — catálogo, carrito (compra directa) y lista de cotización. Móvil primero. */
+:root{
+  --navy:#12233F; --navy2:#1C3560; --amber:#F2A007; --amber2:#FFF4DA; --paper:#F5F6F8; --card:#fff;
+  --line:#E3E6EC; --muted:#69738A; --text:#141B2B; --ok:#16825D; --bad:#C2261B; --blue:#2F6FDB;
+  --display:"Archivo","Arial Black",system-ui,sans-serif;
+  --body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--paper);color:var(--text);font:14px/1.45 var(--body);-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:6px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1100px;margin:0 auto}
+
+header{position:sticky;top:0;z-index:20;background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+.hrow{display:flex;align-items:center;gap:10px}
+.logo{font-family:var(--display);font-weight:900;font-size:21px;letter-spacing:-.5px;line-height:1}
+.logo span{color:var(--amber)}
+.logo small{display:block;font-family:var(--body);font-size:10.5px;font-weight:600;letter-spacing:.3px;color:#AFC0DC;margin-top:2px}
+.sp{flex:1}
+.ibtn{position:relative;width:42px;height:42px;border-radius:12px;background:#ffffff14;display:grid;place-items:center}
+.ibtn svg{width:22px;height:22px}
+.badge{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--amber);color:var(--navy);font-size:11px;font-weight:800;display:grid;place-items:center}
+.search{margin-top:10px;display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:0 12px;height:44px}
+.search svg{width:18px;height:18px;color:var(--muted);flex:none}
+.search input{border:0;outline:0;flex:1;height:100%;background:none;font-weight:600;min-width:0}
+
+.tasa{display:flex;gap:6px;align-items:center;font-size:11.5px;color:#C8D4EA;margin-top:8px;font-weight:600}
+.tasa i{width:7px;height:7px;border-radius:50%;background:#5BD39B;display:inline-block}
+
+.hero{margin:14px 12px 0;border-radius:18px;background:linear-gradient(120deg,var(--navy2),var(--navy) 70%);color:#fff;padding:18px 16px;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;overflow:hidden;position:relative}
+.hero h2{font-family:var(--display);font-size:21px;line-height:1.1;letter-spacing:-.4px}
+.hero p{font-size:12.5px;color:#C8D4EA;margin-top:6px;max-width:440px}
+.hero .btn{margin-top:12px}
+.hero svg.plan{width:92px;height:92px;opacity:.9}
+.btn{background:var(--amber);color:var(--navy);font-weight:800;border-radius:999px;padding:11px 18px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;white-space:nowrap}
+.btn.dark{background:var(--navy);color:#fff}
+.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.btn.sm{padding:8px 13px;font-size:12.5px}
+.btn.full{width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.cats{display:flex;gap:8px;overflow-x:auto;padding:14px 12px 4px;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cat{flex:none;display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 13px;font-size:12.5px;font-weight:700;color:var(--text)}
+.cat svg{width:17px;height:17px}
+.cat.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:8px 14px 0;font-size:11.5px;color:var(--muted);font-weight:600}
+.legend b{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:12px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:900px){.grid{grid-template-columns:repeat(4,1fr)}}
+.pc{background:var(--card);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--line)}
+.pc .ph{aspect-ratio:4/3;display:grid;place-items:center;position:relative}
+.pc .ph svg{width:46%;height:46%}
+.pc .tag{position:absolute;left:8px;top:8px;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:.2px}
+.tag.d{background:#E5F5EE;color:var(--ok)}
+.tag.c{background:#E8EFFC;color:var(--blue)}
+.pc .bd{padding:10px 11px 11px;display:flex;flex-direction:column;gap:6px;flex:1}
+.pc .nm{font-size:12.5px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:3.9em}
+.pc .pr{font-family:var(--display);font-size:19px;font-weight:800;letter-spacing:-.3px;color:var(--navy)}
+.pc .pr small{font-family:var(--body);font-size:10.5px;font-weight:700;color:var(--muted);letter-spacing:0}
+.pc .bs{font-size:11px;color:var(--muted);font-weight:600;margin-top:-4px}
+.pc .bd .btn{margin-top:auto}
+.more{display:flex;justify-content:center;padding:4px 12px 20px}
+.empty{padding:40px 20px;text-align:center;color:var(--muted)}
+
+/* Hoja inferior */
+.veil{position:fixed;inset:0;background:#0A1222AA;z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:620px;border-radius:20px 20px 0 0;max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+.sh-h{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.sh-h h3{font-family:var(--display);font-size:18px;flex:1;letter-spacing:-.3px}
+.sh-b{overflow:auto;padding:12px 16px;flex:1}
+.sh-f{border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+.x{width:36px;height:36px;border-radius:10px;background:var(--paper);display:grid;place-items:center;font-size:18px;font-weight:800}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--paper);border-radius:12px;padding:4px;gap:4px;margin-bottom:12px}
+.tabs button{border-radius:9px;padding:9px 6px;font-size:13px;font-weight:800;color:var(--muted)}
+.tabs button small{display:block;font-size:10.5px;font-weight:600}
+.tabs button.on{background:#fff;color:var(--navy);box-shadow:0 1px 4px #0001}
+.ln{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ln .n{font-weight:700;line-height:1.3}
+.ln .u{font-size:11.5px;color:var(--muted)}
+.ln .t{font-weight:800;text-align:right;white-space:nowrap}
+.step{display:inline-flex;align-items:center;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.step button{width:32px;height:30px;font-weight:800;font-size:16px}
+.step span{min-width:30px;text-align:center;font-weight:800}
+.rm{font-size:11.5px;color:var(--bad);font-weight:700;margin-left:8px}
+.plano{background:var(--amber2);border:1px solid #F5D58A;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12.5px}
+.plano b{display:block;font-size:13px}
+.tot{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
+.tot b{font-family:var(--display);font-size:22px;color:var(--navy)}
+.hint{font-size:11.5px;color:var(--muted)}
+.msg{font-size:12px;border-radius:10px;padding:9px 11px;line-height:1.4}
+.msg.info{background:#EEF3FB;color:var(--navy2)}
+.msg.ok{background:#E5F5EE;color:var(--ok)}
+.msg.err{background:#FDECEA;color:var(--bad)}
+form .f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:800;margin-bottom:10px}
+form .f input,form .f select,form .f textarea{border:1.5px solid var(--line);border-radius:10px;padding:10px 11px;background:#fff;font-weight:600;width:100%}
+form .f textarea{min-height:64px;resize:vertical}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.done{text-align:center;padding:24px 10px}
+.done svg{width:64px;height:64px;color:var(--ok)}
+.done h4{font-family:var(--display);font-size:20px;margin:10px 0 6px}
+.qtyrow{display:flex;align-items:center;gap:10px;margin:14px 0}
+.toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-10px);background:#141B2BEE;color:#fff;padding:11px 16px;border-radius:12px;font-weight:700;z-index:60;opacity:0;pointer-events:none;transition:all .2s;max-width:88%;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+footer{padding:20px 16px calc(30px + env(safe-area-inset-bottom));text-align:center;color:var(--muted);font-size:11.5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="hrow">
+      <div class="logo">VEO<span>YOCA</span><small>Equipamiento comercial</small></div>
+      <span class="sp"></span>
+      <a class="ibtn" href="arma.html" aria-label="Arma tu negocio con tu plano"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3zM3 12h7v9M14 3v6h7"/></svg></a>
+      <button class="ibtn" id="bPedido" aria-label="Mi pedido"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2M9.5 20h.01M17.5 20h.01"/></svg><span class="badge num" id="nPed" hidden>0</span></button>
+    </div>
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Buscar: pirámide, cesta, vitrina, checkout…" autocomplete="off"></label>
+    <div class="tasa" id="tasa" hidden><i></i><span id="tasaTxt"></span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h2>Sube el plano de tu local y te armamos el presupuesto</h2>
+      <p>Elige tu tipo de negocio y repartimos pirámides, refrigeración, checkouts y vitrinas en tu espacio. Lo ves en 2D y 3D, con precios reales.</p>
+      <a class="btn" href="arma.html">Arma tu negocio</a>
+    </div>
+    <svg class="plan" viewBox="0 0 96 96" fill="none" stroke="#F2A007" stroke-width="2.4"><rect x="8" y="8" width="80" height="80" rx="4"/><path d="M8 34h22M44 8v18M66 88V62h22"/><rect x="40" y="40" width="8" height="30" fill="#F2A00733"/><rect x="56" y="40" width="8" height="30" fill="#F2A00733"/><rect x="16" y="46" width="8" height="34" fill="#ffffff22" stroke="#fff"/><path d="M30 88a14 14 0 0 1 14-14" stroke-dasharray="3 3" stroke="#fff"/></svg>
+  </section>
+
+  <nav class="cats" id="cats" aria-label="Categorías"></nav>
+  <div class="legend"><span><b style="background:var(--ok)"></b>Compra directa: precio fijo, la pides ya</span><span><b style="background:var(--blue)"></b>Cotización: precio referencial, un asesor la ajusta</span></div>
+  <div class="grid" id="grid"></div>
+  <div class="more"><button class="btn ghost sm" id="bMas" hidden>Ver más productos</button></div>
+</main>
+<footer>Precios de contado en dólares, sin IVA. El monto en bolívares se calcula con la tasa del día.<br>VEOYOCA · Vitrinas Estantes de Occidente y Oriente C.A. · Maracaibo</footer>
+
+<!-- Producto -->
+<div class="veil" id="vProd" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pNom">
+  <div class="sh-h"><h3 id="pNom" style="font-size:15px;line-height:1.3"></h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="sh-b" id="pBody"></div>
+  <div class="sh-f"><button class="btn full" id="pAdd"></button></div>
+</div></div>
+
+<!-- Pedido -->
+<div class="veil" id="vPed" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pedT">
+  <div class="sh-h"><h3 id="pedT">Mi pedido</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="sh-b">
+    <div class="tabs" id="tabs">
+      <button data-t="cart" class="on">Carrito<small id="tCart">0 productos</small></button>
+      <button data-t="cot">Cotización<small id="tCot">0 productos</small></button>
+    </div>
+    <div id="pedLista"></div>
+  </div>
+  <div class="sh-f" id="pedPie"></div>
+</div></div>
+
+<!-- Datos del cliente -->
+<div class="veil" id="vDatos" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="datT">
+  <div class="sh-h"><h3 id="datT">Tus datos</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="sh-b">
+    <form id="fDatos" novalidate>
+      <div id="resumenEnvio" class="msg info" style="margin-bottom:12px"></div>
+      <label class="f">Nombre y apellido<input name="nombre" required autocomplete="name"></label>
+      <div class="g2">
+        <label class="f">Teléfono (WhatsApp)<input name="tel" required inputmode="tel" autocomplete="tel" placeholder="0414 1234567"></label>
+        <label class="f">Cédula o RIF<input name="rif" placeholder="J-12345678-9"></label>
+      </div>
+      <div class="g2">
+        <label class="f">Negocio<input name="negocio" placeholder="Ej. Abasto La Fe"></label>
+        <label class="f">Ciudad<input name="ciudad" required autocomplete="address-level2" placeholder="Maracaibo"></label>
+      </div>
+      <label class="f">Entrega<select name="entrega">
+        <option>Retiro en tienda (sin costo)</option>
+        <option>Envío nacional por cobrar (Zoom, Tealca o MRW)</option>
+        <option>Flete coordinado (equipos grandes)</option>
+      </select></label>
+      <label class="f" id="fPago">¿Cómo vas a pagar?<select name="pago">
+        <option>Pago Móvil</option><option>Transferencia en bolívares</option><option>Binance (USDT)</option><option>Divisas en efectivo</option>
+      </select></label>
+      <label class="f">Comentarios<textarea name="nota" placeholder="Medidas, colores, fecha en que lo necesitas…"></textarea></label>
+    </form>
+  </div>
+  <div class="sh-f"><button class="btn full" id="bEnviar">Enviar</button><p class="hint" style="text-align:center">Un asesor de VEOYOCA te responde por WhatsApp para confirmar disponibilidad, flete y pago.</p></div>
+</div></div>
+
+<!-- Enviado -->
+<div class="veil" id="vOk" hidden><div class="sheet" role="dialog" aria-modal="true">
+  <div class="sh-b"><div class="done">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>
+    <h4 id="okT">¡Listo!</h4><p id="okP" class="hint" style="font-size:13px"></p>
+  </div></div>
+  <div class="sh-f"><a class="btn full" id="okWa" target="_blank" rel="noopener">Abrir WhatsApp de nuevo</a><button class="btn ghost full" data-close>Seguir viendo</button></div>
+</div></div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="catalogo-tienda.js"></script>
+<script>
+/* =====================================================================
+   CONFIGURACIÓN
+   ===================================================================== */
+var API = 'https://veoyoca-webhook.onrender.com';
+var WHATSAPP_VENTAS = '';   // número de ventas con código de país, sin + ni espacios. Ej: '584141234567'
+var FACTOR_BS = 1.1025;     // misma estructura de la lista de precios interna (5% × 5%)
+
+/* Categorías que ve el cliente (orden del menú) */
+var CATS = {
+  piramides:  {n:'Pirámides y racks',  i:'M4 20V8l8-4 8 4v12M8 20v-8h8v8M8 14h8'},
+  carros:     {n:'Carros y cestas',    i:'M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2M9.5 20h.01M17.5 20h.01'},
+  checkout:   {n:'Checkouts',          i:'M3 10h18v9H3zM6 10V6h7v4M16 13h2'},
+  frio:       {n:'Refrigeración',      i:'M6 3h12v18H6zM6 10h12M9 6v2M9 13v3'},
+  vitrinas:   {n:'Vitrinas',           i:'M4 3h16v18H4zM4 9h16M4 15h16M12 3v18'},
+  mostradores:{n:'Mostradores',        i:'M2 10h20v4H2zM4 14v6M20 14v6M6 10V6h12v4'},
+  charcuteria:{n:'Charcutería y panadería', i:'M3 12h18v7H3zM5 12c0-4 3-6 7-6s7 2 7 6M8 16h8'},
+  estantes:   {n:'Estantes esqueléticos', i:'M5 3v18M19 3v18M5 7h14M5 12h14M5 17h14'},
+  balanzas:   {n:'Balanzas',           i:'M5 20h14l-2-9H7zM12 11V5M8 5h8'},
+  farmacia:   {n:'Farmacia',           i:'M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z'},
+  maquinas:   {n:'Maquinaria',         i:'M4 7h16v13H4zM8 7V4h8v3M9 12h6M12 12v5'},
+  lockers:    {n:'Lockers',            i:'M5 3h14v18H5zM12 3v18M8 10v2M16 10v2'},
+  ganchos:    {n:'Ganchos y accesorios', i:'M12 3v6a3 3 0 1 1-3 3M12 9l4-2'}
+};
+var COLOR = {piramides:'#E9EEF7',carros:'#E5F5EE',checkout:'#FFF2D6',frio:'#E4F0FB',vitrinas:'#EEF0FA',mostradores:'#F6EEE4',charcuteria:'#FBEDEA',estantes:'#E5F5EE',balanzas:'#E5F5EE',farmacia:'#F1EAF6',maquinas:'#ECEEF1',lockers:'#EAF2F0',ganchos:'#F3F3EC'};
+
+/* =====================================================================
+   ESTADO
+   ===================================================================== */
+var $ = function(s){return document.querySelector(s);};
+var ls = {get:function(k){try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}},
+          set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+var PROD = window.VEO_CATALOGO||[], DIRECTA = window.VEO_DIRECTA||[];
+var porId = {}; PROD.forEach(function(p){p.d=DIRECTA.indexOf(p.c)>=0;porId[p.id]=p;});
+var cart = ls.get('veo_t_cart')||[];   // [{id,q}] compra directa
+var cot  = ls.get('veo_t_cot')||[];    // [{id,q}] cotización
+var planoPresu = ls.get('veo_t_plano'); // presupuesto armado desde arma.html
+var TASAS = null, catSel = '', q = '', limite = 40, tab = 'cart';
+var esc = function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+var usd = function(n){return '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});};
+function bs(n){if(!TASAS)return '';var v=n*(TASAS.binance/TASAS.bcv)*FACTOR_BS*TASAS.bcv;return 'Bs. '+v.toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function toast(t){var e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('on');},2000);}
+function guardar(){ls.set('veo_t_cart',cart);ls.set('veo_t_cot',cot);ls.set('veo_t_plano',planoPresu);contar();}
+
+/* =====================================================================
+   TASAS (mismo origen que la app interna, con respaldo directo)
+   ===================================================================== */
+function tasasDirecto(){
+  var out={};
+  return fetch('https://ve.dolarapi.com/v1/dolares/oficial').then(function(r){return r.json();}).then(function(b){
+    out.bcv=+b.promedio;return fetch('https://criptoya.com/api/binancep2p/usdt/ves/1');
+  }).then(function(r){return r.json();}).then(function(n){
+    var a=+n.ask,b=+n.bid;out.binance=((a&&b)?(a+b)/2:(a||b))+5;return out;
+  });
+}
+function cargarTasas(){
+  fetch(API+'/tasas').then(function(r){return r.json();}).then(function(t){if(t&&t.bcv>0&&t.binance>0)return t;return tasasDirecto();})
+  .catch(tasasDirecto).then(function(t){
+    if(t&&t.bcv>0&&t.binance>0){TASAS=t;$('#tasa').hidden=false;
+      $('#tasaTxt').textContent='Tasa BCV hoy: Bs. '+Number(t.bcv).toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2});render();}
+  }).catch(function(){});
+}
+
+/* =====================================================================
+   CATÁLOGO
+   ===================================================================== */
+function icono(c,color){return '<svg viewBox="0 0 24 24" fill="none" stroke="'+(color||'#12233F')+'" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+CATS[c].i+'"/></svg>';}
+function pintarCats(){
+  var h='<button class="cat'+(catSel?'':' on')+'" data-c="">Todo</button>';
+  Object.keys(CATS).forEach(function(k){if(!PROD.some(function(p){return p.c===k;}))return;
+    h+='<button class="cat'+(catSel===k?' on':'')+'" data-c="'+k+'">'+icono(k,catSel===k?'#fff':null)+esc(CATS[k].n)+'</button>';});
+  $('#cats').innerHTML=h;
+}
+var norm=function(s){return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');};
+function filtrados(){
+  var t=norm(q.trim()), pal=t?t.split(/\s+/):[];
+  var orden=Object.keys(CATS);
+  return PROD.filter(function(p){
+    if(catSel&&p.c!==catSel)return false;
+    if(!pal.length)return true;
+    var s=norm(p.n+' '+CATS[p.c].n);return pal.every(function(w){return s.indexOf(w)>=0;});
+  }).sort(function(a,b){ // sin búsqueda: primero compra directa y por orden de categoría
+    if(pal.length||catSel)return 0;
+    return (b.d-a.d)||(orden.indexOf(a.c)-orden.indexOf(b.c));
+  });
+}
+function render(){
+  var l=filtrados();
+  if(!l.length){$('#grid').innerHTML='<div class="empty" style="grid-column:1/-1">No encontramos productos con esa búsqueda. Escríbenos por WhatsApp y te lo conseguimos.</div>';$('#bMas').hidden=true;return;}
+  $('#grid').innerHTML=l.slice(0,limite).map(function(p){
+    return '<article class="pc"><button class="ph" style="background:'+COLOR[p.c]+'" data-ver="'+p.id+'" aria-label="Ver '+esc(p.n)+'">'+icono(p.c)
+      +'<span class="tag '+(p.d?'d':'c')+'">'+(p.d?'COMPRA DIRECTA':'COTIZACIÓN')+'</span></button>'
+      +'<div class="bd"><div class="nm">'+esc(p.n)+'</div>'
+      +'<div class="pr num">'+usd(p.p)+(p.d?'':' <small>referencial</small>')+'</div>'
+      +(TASAS?'<div class="bs num">'+bs(p.p)+'</div>':'')
+      +'<button class="btn sm '+(p.d?'':'dark')+'" data-add="'+p.id+'">'+(p.d?'Agregar al carrito':'Agregar a cotización')+'</button></div></article>';
+  }).join('');
+  $('#bMas').hidden=l.length<=limite;
+}
+$('#cats').onclick=function(e){var b=e.target.closest('[data-c]');if(!b)return;catSel=b.dataset.c;limite=40;pintarCats();render();};
+var tq;$('#q').oninput=function(e){clearTimeout(tq);tq=setTimeout(function(){q=e.target.value;limite=40;render();},180);};
+$('#bMas').onclick=function(){limite+=40;render();};
+$('#grid').onclick=function(e){
+  var a=e.target.closest('[data-add]');if(a){agregar(a.dataset.add,1);return;}
+  var v=e.target.closest('[data-ver]');if(v)verProd(v.dataset.ver);
+};
+
+/* =====================================================================
+   PRODUCTO, CARRITO Y COTIZACIÓN
+   ===================================================================== */
+function lista(p){return p.d?cart:cot;}
+function agregar(id,n){var p=porId[id];if(!p)return;var L=lista(p),f=L.find(function(x){return x.id===id;});
+  if(f)f.q+=n;else L.push({id:id,q:n});guardar();
+  toast(p.d?'Agregado al carrito':'Agregado a tu cotización');}
+var verQ=1, verId=null;
+function verProd(id){var p=porId[id];verId=id;verQ=1;
+  $('#pNom').textContent=p.n;
+  $('#pBody').innerHTML='<div style="background:'+COLOR[p.c]+';border-radius:14px;display:grid;place-items:center;height:150px">'+icono(p.c).replace('<svg','<svg width="80" height="80"')+'</div>'
+    +'<div style="margin-top:12px" class="pr"><span style="font-family:var(--display);font-size:26px;font-weight:800;color:var(--navy)" class="num">'+usd(p.p)+'</span> '+(TASAS?'<span class="hint num">· '+bs(p.p)+'</span>':'')+'</div>'
+    +'<p class="hint" style="margin-top:4px">'+esc(CATS[p.c].n)+' · Precio de contado, sin IVA</p>'
+    +(p.d?'<div class="msg ok" style="margin-top:10px">Compra directa: precio fijo. Lo pides ahora y un asesor te confirma disponibilidad y los datos de pago.</div>'
+         :'<div class="msg info" style="margin-top:10px">Precio referencial. Agrégalo a tu cotización: un asesor revisa medidas, acabados y flete, y te envía el presupuesto final.</div>')
+    +'<div class="qtyrow"><b>Cantidad</b><span class="step"><button id="qm" aria-label="Menos">−</button><span id="qv" class="num">1</span><button id="qp" aria-label="Más">+</button></span></div>';
+  $('#qm').onclick=function(){verQ=Math.max(1,verQ-1);$('#qv').textContent=verQ;};
+  $('#qp').onclick=function(){verQ++;$('#qv').textContent=verQ;};
+  $('#pAdd').textContent=p.d?'Agregar al carrito':'Agregar a cotización';
+  $('#pAdd').className='btn full'+(p.d?'':' dark');
+  abrir('#vProd');
+}
+$('#pAdd').onclick=function(){agregar(verId,verQ);cerrar('#vProd');};
+
+function contar(){
+  var nc=cart.reduce(function(a,x){return a+x.q;},0), nq=cot.reduce(function(a,x){return a+x.q;},0)+(planoPresu?1:0);
+  var n=nc+nq;$('#nPed').textContent=n;$('#nPed').hidden=!n;
+  $('#tCart').textContent=nc+(nc===1?' producto':' productos');
+  $('#tCot').textContent=nq+(nq===1?' producto':' productos');
+}
+function totalDe(L){return L.reduce(function(a,x){var p=porId[x.id];return a+(p?p.p*x.q:0);},0);}
+function pintarPedido(){
+  document.querySelectorAll('#tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.t===tab);});
+  var L=tab==='cart'?cart:cot, h='';
+  if(tab==='cot'&&planoPresu){
+    h+='<div class="plano"><b>Presupuesto de tu '+esc(planoPresu.negocioNom.toLowerCase())+' ('+esc(planoPresu.local)+')</b>'
+      +planoPresu.lineas.length+' tipos de mueble · línea '+esc(planoPresu.linea)+' · '+usd(planoPresu.total)
+      +'<div style="margin-top:6px"><a href="arma.html" style="font-weight:800">Ver o cambiar</a><button class="rm" id="rmPlano">Quitar</button></div></div>';
+  }
+  h+=L.map(function(x){var p=porId[x.id];if(!p)return '';
+    return '<div class="ln"><div><div class="n">'+esc(p.n)+'</div><div class="u num">'+usd(p.p)+' c/u</div></div>'
+      +'<div class="t num">'+usd(p.p*x.q)+'</div>'
+      +'<div><span class="step"><button data-m="'+x.id+'" aria-label="Menos">−</button><span class="num">'+x.q+'</span><button data-p="'+x.id+'" aria-label="Más">+</button></span><button class="rm" data-r="'+x.id+'">Quitar</button></div><div></div></div>';}).join('');
+  if(!L.length&&!(tab==='cot'&&planoPresu))
+    h='<div class="empty">'+(tab==='cart'?'Tu carrito está vacío. Aquí van carros, cestas, balanzas y estantes esqueléticos: precio fijo y los pides ya.':'Aún no tienes productos para cotizar. Agrega pirámides, refrigeración, checkouts o vitrinas, o arma tu local con tu plano.')+'</div>';
+  $('#pedLista').innerHTML=h;
+  var rp=$('#rmPlano');if(rp)rp.onclick=function(){planoPresu=null;guardar();pintarPedido();};
+  var tot=totalDe(L)+(tab==='cot'&&planoPresu?planoPresu.total:0), hay=L.length||(tab==='cot'&&planoPresu);
+  $('#pedPie').innerHTML=hay?'<div class="tot"><span>'+(tab==='cart'?'Total':'Total referencial')+'</span><b class="num">'+usd(tot)+'</b></div>'
+    +(TASAS?'<div class="hint num" style="text-align:right;margin-top:-6px">'+bs(tot)+'</div>':'')
+    +'<button class="btn full '+(tab==='cart'?'':'dark')+'" id="bSeguir">'+(tab==='cart'?'Hacer pedido':'Solicitar cotización')+'</button>'
+    :'<button class="btn ghost full" data-close>Ver productos</button>';
+  var s=$('#bSeguir');if(s)s.onclick=function(){abrirDatos(tab);};
+}
+$('#tabs').onclick=function(e){var b=e.target.closest('[data-t]');if(!b)return;tab=b.dataset.t;pintarPedido();};
+$('#pedLista').onclick=function(e){
+  var L=tab==='cart'?cart:cot, b;
+  if((b=e.target.closest('[data-m]'))){var f=L.find(function(x){return x.id===b.dataset.m;});if(f){f.q--;if(f.q<1)L.splice(L.indexOf(f),1);}}
+  else if((b=e.target.closest('[data-p]'))){var g=L.find(function(x){return x.id===b.dataset.p;});if(g)g.q++;}
+  else if((b=e.target.closest('[data-r]'))){var i=L.findIndex(function(x){return x.id===b.dataset.r;});if(i>=0)L.splice(i,1);}
+  else return;
+  guardar();pintarPedido();
+};
+$('#bPedido').onclick=function(){if(!cart.length&&(cot.length||planoPresu))tab='cot';pintarPedido();abrir('#vPed');};
+
+/* =====================================================================
+   ENVÍO
+   ===================================================================== */
+var tipoEnvio='cart';
+function abrirDatos(t){
+  tipoEnvio=t;var c=ls.get('veo_t_cliente')||{}, f=$('#fDatos');
+  ['nombre','tel','rif','negocio','ciudad'].forEach(function(k){if(c[k]&&!f[k].value)f[k].value=c[k];});
+  $('#fPago').hidden=t!=='cart';
+  $('#datT').textContent=t==='cart'?'Datos para tu pedido':'Datos para tu cotización';
+  $('#bEnviar').textContent=t==='cart'?'Enviar pedido':'Enviar solicitud de cotización';
+  $('#resumenEnvio').textContent=t==='cart'?'Pedido de compra directa por '+usd(totalDe(cart))+'.':'Cotización referencial por '+usd(totalDe(cot)+(planoPresu?planoPresu.total:0))+'. El precio final lo confirma un asesor.';
+  cerrar('#vPed');abrir('#vDatos');
+}
+function numero(t){var d=new Date(),p=function(n){return String(n).padStart(2,'0');};
+  return (t==='cart'?'PW':'CW')+'-'+String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())+'-'+Math.random().toString(36).slice(2,6).toUpperCase();}
+$('#bEnviar').onclick=function(){
+  var f=$('#fDatos'), d={};['nombre','tel','rif','negocio','ciudad','entrega','pago','nota'].forEach(function(k){d[k]=(f[k].value||'').trim();});
+  if(!d.nombre||!d.tel||!d.ciudad){toast('Completa nombre, teléfono y ciudad');return;}
+  if(d.tel.replace(/\D/g,'').length<10){toast('Revisa el teléfono');return;}
+  ls.set('veo_t_cliente',{nombre:d.nombre,tel:d.tel,rif:d.rif,negocio:d.negocio,ciudad:d.ciudad});
+  var L=tipoEnvio==='cart'?cart:cot, nro=numero(tipoEnvio);
+  var lineas=L.map(function(x){var p=porId[x.id];return {id:x.id,producto:p.n,cant:x.q,precio:p.p,subtotal:Math.round(p.p*x.q*100)/100};});
+  var plano=tipoEnvio==='cot'&&planoPresu?planoPresu:null;
+  var total=totalDe(L)+(plano?plano.total:0);
+  var payload={numero:nro,tipo:tipoEnvio==='cart'?'compra_directa':'cotizacion',cliente:d,lineas:lineas,plano:plano,
+    total:Math.round(total*100)/100,tasas:TASAS,origen:'tienda_web',fecha:new Date().toISOString()};
+  // Registro en la app interna (cuando el webhook tenga /tienda/pedido). Si no existe, WhatsApp igual lleva todo.
+  try{fetch(API+'/tienda/pedido',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true}).catch(function(){});}catch(e){}
+  var txt=(tipoEnvio==='cart'?'*PEDIDO WEB '+nro+'*':'*SOLICITUD DE COTIZACIÓN '+nro+'*')+'\n'
+    +'Cliente: '+d.nombre+(d.negocio?' · '+d.negocio:'')+'\nTeléfono: '+d.tel+(d.rif?'\nCédula/RIF: '+d.rif:'')+'\nCiudad: '+d.ciudad+'\nEntrega: '+d.entrega
+    +(tipoEnvio==='cart'?'\nPago: '+d.pago:'')+'\n\n'
+    +lineas.map(function(l){return '• '+l.cant+' × '+l.producto+' — '+usd(l.subtotal);}).join('\n')
+    +(plano?(lineas.length?'\n\n':'')+'*Presupuesto del plano* ('+plano.negocioNom+', '+plano.local+', línea '+plano.linea+')\n'
+      +plano.lineas.map(function(l){return '• '+l.cant+' × '+l.producto+' — '+usd(l.subtotal);}).join('\n')
+      +(plano.otraLinea?'\n(Con línea '+plano.otraLinea.linea+': '+usd(plano.otraLinea.total)+')':''):'')
+    +'\n\n'+(tipoEnvio==='cart'?'Total: ':'Total referencial: ')+usd(total)+(TASAS?' ('+bs(total)+')':'')
+    +(d.nota?'\nComentarios: '+d.nota:'');
+  var url='https://wa.me/'+WHATSAPP_VENTAS+'?text='+encodeURIComponent(txt);
+  window.open(url,'_blank');
+  if(tipoEnvio==='cart')cart=[];else{cot=[];planoPresu=null;}
+  guardar();
+  $('#okT').textContent=tipoEnvio==='cart'?'Pedido '+nro+' enviado':'Cotización '+nro+' enviada';
+  $('#okP').textContent='Se abrió WhatsApp con el detalle. Toca enviar en el chat y un asesor de VEOYOCA te responde para confirmar disponibilidad, flete y pago.';
+  $('#okWa').href=url;
+  cerrar('#vDatos');abrir('#vOk');
+};
+
+/* =====================================================================
+   HOJAS
+   ===================================================================== */
+function abrir(s){$(s).hidden=false;document.body.style.overflow='hidden';}
+function cerrar(s){$(s).hidden=true;if(!document.querySelector('.veil:not([hidden])'))document.body.style.overflow='';}
+document.querySelectorAll('.veil').forEach(function(v){v.addEventListener('click',function(e){if(e.target===v||e.target.closest('[data-close]'))cerrar('#'+v.id);});});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.veil:not([hidden])').forEach(function(v){cerrar('#'+v.id);});});
+
+/* =====================================================================
+   ARRANQUE
+   ===================================================================== */
+pintarCats();render();contar();cargarTasas();
+var qs=new URLSearchParams(location.search);
+if(qs.get('cat')&&CATS[qs.get('cat')]){catSel=qs.get('cat');pintarCats();render();}
+if(qs.get('cotizar')==='plano'&&planoPresu){tab='cot';pintarPedido();abrir('#vPed');history.replaceState(null,'','tienda.html');}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+</script>
+</body>
+</html>
