@@ -792,7 +792,7 @@ function mostrarApp(){
   setInterval(verificarCamposIncompletosAlEntrar, 60*60*1000);
 }
 function mostrarPerfil(){
-  var mis=DB.pedidos.filter(function(p){return p.creadoPor===SESSION.username||vendedorPedido(p)===SESSION.nombre;});
+  var mis=DB.pedidos.filter(function(p){return p.creadoPor===SESSION.username||vendedoresPedido(p).indexOf(SESSION.nombre)>=0;});
   var ent=mis.filter(function(p){return p.estatus==='ENTREGADO';});
   document.getElementById('perfil-body').innerHTML='<div style="text-align:center;padding:8px 0 20px"><div style="width:64px;height:64px;border-radius:50%;background:var(--accent);color:#fff;font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 12px">'+SESSION.nombre.substring(0,2).toUpperCase()+'</div><div style="font-size:18px;font-weight:700">'+SESSION.nombre+'</div><div style="font-size:13px;color:var(--muted);margin-top:3px">@'+SESSION.username+' - '+SESSION.rol+'</div></div><div class="admin-section"><div class="admin-row"><div>Mis pedidos</div><strong>'+mis.length+'</strong></div><div class="admin-row"><div>Entregados</div><strong>'+ent.length+'</strong></div></div>';
   abrirModal('modal-perfil');
@@ -1364,7 +1364,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v128 · Filtro: pedidos con nota / observación';
+var APP_VERSION='v129 · Pedidos con dos vendedores';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -4042,6 +4042,8 @@ var RESULTADO_MENU=[['CONTACTADO','Contactado'],['NO CONTESTA','No contesta'],['
 function getClientes(){if(!Array.isArray(DB.clientes))DB.clientes=[];return DB.clientes;}
 // Vendedor que lleva el pedido. En pedidos viejos (cargados como 'Bot WhatsApp')
 // se toma del cliente del CRM que tiene ese pedido adjunto.
+// Pedido cerrado entre varios vendedores: "Carlos Arcay / Jorge Rincon".
+function vendedoresPedido(p){return String(vendedorPedido(p)||'').split(/\s+\/\s+/).map(function(x){return x.trim();}).filter(Boolean);}
 function vendedorPedido(p){
   var v=String((p&&p.vendedor)||'').trim();
   if(v&&v!=='Bot WhatsApp')return v;
@@ -5533,7 +5535,7 @@ function renderReportes(c){
   var listos=DB.pedidos.filter(pedidoListo).length;
   var entHoy=DB.pedidos.filter(function(p){return p.estatus==='ENTREGADO'&&p.fechaEntrega===fecha();}).length;
   var pct=total?Math.round((ent/total)*100):0;
-  var pv={};DB.pedidos.forEach(function(p){var v=vendedorPedido(p)||'Sin vendedor';if(!pv[v])pv[v]={t:0,e:0};pv[v].t++;if(p.estatus==='ENTREGADO')pv[v].e++;});
+  var pv={};DB.pedidos.forEach(function(p){var vs=vendedoresPedido(p);if(!vs.length)vs=['Sin vendedor'];vs.forEach(function(v){if(!pv[v])pv[v]={t:0,e:0};pv[v].t++;if(p.estatus==='ENTREGADO')pv[v].e++;});});
   var va=[];for(var v in pv)va.push({v:v,t:pv[v].t,e:pv[v].e});va.sort(function(a,b){return b.t-a.t;});
   var maxT=va.length?va[0].t:1;var bit=DB.bitacora.slice(-10).reverse();
   var html='<div style="padding:14px 14px 0"><button class="btn btn-dark" style="width:100%;padding:13px;font-size:15px" onclick="generarReporte()">\uD83D\uDCC4 Generar Reporte PDF de pedidos pendientes</button></div>';
@@ -7574,9 +7576,9 @@ function finIngresosMes(){
     if(!t&&b)t=b+iv;
     if(!b&&!t)sinMonto++;
     tb+=b;ti+=iv;tt+=t;
-    var v=vendedorPedido(p)||'Sin vendedor';
-    if(!porVend[v])porVend[v]={n:0,b:0,t:0};
-    porVend[v].n++;porVend[v].b+=b;porVend[v].t+=t;
+    // Venta compartida: el monto se reparte en partes iguales entre los vendedores.
+    var vs=vendedoresPedido(p);if(!vs.length)vs=['Sin vendedor'];
+    vs.forEach(function(v){if(!porVend[v])porVend[v]={n:0,b:0,t:0};porVend[v].n++;porVend[v].b+=b/vs.length;porVend[v].t+=t/vs.length;});
   });
   var conMonto=lista.length-sinMonto,prom=conMonto>0?tb/conMonto:0;
   var esActual=k===ingMesKey(hoy);
