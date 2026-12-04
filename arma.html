@@ -859,7 +859,7 @@ function imagen2D(Wl=900,Hl=1000,esc2=2){
   // encuadre ajustado al local y fondo blanco
   const m=0.9;view.z=Math.min(Wl/(room.w+m*2),Hl/(room.l+m*2));view.px=Wl/2-room.w/2*view.z;view.py=Hl/2-room.l/2*view.z;
   let url=null;
-  try{dib();url=off.toDataURL('image/png');}
+  try{dib();url=off.toDataURL('image/jpeg',0.9);}
   finally{cv=sv.cv;ctx=sv.ctx;Object.assign(view,sv.view);sel=sv.sel;hover=sv.hover;fantasma=sv.fantasma;cotasOn=sv.cotasOn;planoOn=sv.planoOn;modo=sv.modo;}
   return url;
 }

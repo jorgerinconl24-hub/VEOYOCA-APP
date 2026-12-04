@@ -45,7 +45,7 @@
   function crear(o) {
     return cargar().then(function (jsPDF) {
       return Promise.all([o.img2d ? dimImg(o.img2d) : null, o.img3d ? dimImg(o.img3d) : null]).then(function (dims) {
-        var doc = new jsPDF({ unit: 'mm', format: 'a4' }), W = 210, H = 297, M = 14, y = 0;
+        var doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }), W = 210, H = 297, M = 14, y = 0;
         var p = o.presu || {}, c = o.cliente || {};
         function cabecera(sub) {
           doc.setFillColor.apply(doc, NAVY); doc.rect(0, 0, W, 26, 'F');
@@ -74,7 +74,7 @@
           if (h > maxH) { h = maxH; w = h * dim[0] / dim[1]; }
           doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor.apply(doc, TXT); doc.text(titulo, M, y); y += 3;
           doc.setDrawColor.apply(doc, LINEA); doc.roundedRect(M, y, W - 2 * M, h + 4, 2, 2, 'S');
-          doc.addImage(src, /png/i.test(src.slice(0, 30)) ? 'PNG' : 'JPEG', M + (W - 2 * M - w) / 2, y + 2, w, h);
+          doc.addImage(src, /png/i.test(src.slice(0, 30)) ? 'PNG' : 'JPEG', M + (W - 2 * M - w) / 2, y + 2, w, h, undefined, 'FAST');
           y += h + 10;
         }
 
