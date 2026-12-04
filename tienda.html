@@ -40,7 +40,9 @@ header{position:sticky;top:0;z-index:20;background:var(--navy);color:#fff;paddin
 .badge{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--amber);color:var(--navy);font-size:11px;font-weight:800;display:grid;place-items:center}
 .search{margin-top:10px;display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:0 12px;height:44px}
 .search svg{width:18px;height:18px;color:var(--muted);flex:none}
-.search input{border:0;outline:0;flex:1;height:100%;background:none;font-weight:600;min-width:0}
+.search input{border:0;outline:0;flex:1;height:100%;background:none;font-weight:600;font-size:16px;min-width:0;color:var(--text);caret-color:var(--navy);-webkit-text-fill-color:var(--text);-webkit-appearance:none;appearance:none}
+.search input::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted);opacity:1}
+.search{color:var(--text)}
 
 .tasa{display:flex;gap:6px;align-items:center;font-size:11.5px;color:#C8D4EA;margin-top:8px;font-weight:600}
 .tasa i{width:7px;height:7px;border-radius:50%;background:#5BD39B;display:inline-block}
