@@ -214,13 +214,15 @@ footer{padding:20px 16px calc(30px + env(safe-area-inset-bottom));text-align:cen
   <div class="sh-b"><div class="done">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>
     <h4 id="okT">¡Listo!</h4><p id="okP" class="hint" style="font-size:13px"></p>
+    <div id="okPdf" class="msg info" style="margin-top:12px" hidden></div>
   </div></div>
-  <div class="sh-f"><a class="btn full" id="okWa" target="_blank" rel="noopener">Abrir WhatsApp de nuevo</a><button class="btn ghost full" data-close>Seguir viendo</button></div>
+  <div class="sh-f"><button class="btn dark full" id="okPdfB" hidden>Descargar presupuesto en PDF</button><a class="btn full" id="okWa" target="_blank" rel="noopener">Abrir WhatsApp de nuevo</a><button class="btn ghost full" data-close>Seguir viendo</button></div>
 </div></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="catalogo-tienda.js"></script>
+<script src="presupuesto-pdf.js"></script>
 <script>
 /* =====================================================================
    CONFIGURACIÓN
@@ -437,8 +439,27 @@ $('#bEnviar').onclick=function(){
   $('#okT').textContent=tipoEnvio==='cart'?'Pedido '+nro+' enviado':'Cotización '+nro+' enviada';
   $('#okP').textContent='Se abrió WhatsApp con el detalle. Toca enviar en el chat y un asesor de VEOYOCA te responde para confirmar disponibilidad, flete y pago.';
   $('#okWa').href=url;
+  $('#okPdf').hidden=true;$('#okPdfB').hidden=true;
   cerrar('#vDatos');abrir('#vOk');
+  if(plano)enviarPdfPlano(nro,d,plano,total);
 };
+
+/* PDF del plano (2D + 3D + presupuesto): se le envía al asesor por WhatsApp y el cliente lo puede descargar */
+var docPlano=null;
+function enviarPdfPlano(nro,d,plano,total){
+  var box=$('#okPdf');box.hidden=false;box.className='msg info';box.textContent='Preparando el PDF con el plano 2D y la vista 3D…';
+  VeoPDF.leerImgs().then(function(im){
+    return VeoPDF.crear({numero:nro,cliente:d,presu:plano,img2d:im&&im.img2d,img3d:im&&im.img3d});
+  }).then(function(doc){
+    docPlano=doc;$('#okPdfB').hidden=false;$('#okPdfB').onclick=function(){doc.save('Cotizacion-'+nro+'.pdf');};
+    box.textContent='Enviando el PDF al asesor…';
+    var b64=doc.output('datauristring').split(',')[1];
+    return fetch(API+'/tienda/pdf',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({numero:nro,pdf:b64,total:Math.round(total*100)/100,cliente:{nombre:d.nombre,tel:d.tel,negocio:d.negocio,ciudad:d.ciudad}})})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);});
+  }).then(function(){box.className='msg ok';box.textContent='El asesor ya recibió tu plano en 2D, la vista 3D y el presupuesto en PDF.';})
+  .catch(function(e){console.warn(e);box.className='msg err';box.textContent=docPlano?'No pudimos enviarle el PDF al asesor. Descárgalo y mándalo por el chat de WhatsApp.':'No se pudo preparar el PDF.';});
+}
 
 /* =====================================================================
    HOJAS
@@ -454,6 +475,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')document.que
 pintarCats();render();contar();cargarTasas();
 var qs=new URLSearchParams(location.search);
 if(qs.get('cat')&&CATS[qs.get('cat')]){catSel=qs.get('cat');pintarCats();render();}
+if(planoPresu&&window.VeoPDF)VeoPDF.cargar().catch(function(){});
 if(qs.get('cotizar')==='plano'&&planoPresu){tab='cot';pintarPedido();abrir('#vPed');history.replaceState(null,'','tienda.html');}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 </script>

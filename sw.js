@@ -11,7 +11,7 @@ importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js");
 // Sube este numero cada vez que cambies un archivo de la lista.
 // Ese bump es lo que obliga al navegador a bajar la version nueva.
 // ───────────────────────────────────────────────────────────
-var CACHE_NAME = 'veoyoca-v105';
+var CACHE_NAME = 'veoyoca-v106';
 
 var BASE = '/VEOYOCA-APP/';
 
@@ -25,6 +25,7 @@ var ARCHIVOS = [
   BASE + 'tienda.html',
   BASE + 'arma.html',
   BASE + 'catalogo-tienda.js',
+  BASE + 'presupuesto-pdf.js',
   BASE + 'tienda-manifest.json',
   BASE + 'manifest.json'
 ];

@@ -212,6 +212,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
 
 <div class="bottom">
   <div class="tot"><small id="totLbl">Total estimado · línea TB</small><b class="num" id="total">$0</b></div>
+  <button class="btn ghost" id="bPdf" type="button" title="Descargar el presupuesto en PDF">PDF</button>
   <button class="btn" id="bPedir" type="button">Pedir presupuesto</button>
 </div>
 
@@ -225,6 +226,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
 <div class="toast" id="toast"></div>
 
 <script src="catalogo-tienda.js"></script>
+<script src="presupuesto-pdf.js"></script>
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -361,7 +363,7 @@ let items=[], sel=null, uid=1, sobran=[];
 let plano=null, planoOn=true;  // {img}
 let geo=null;   // geometría real leída del plano: {perim:[[x,y]...]|null, muros:[{a,b,g}], columnas:[{x,y,an,fo}], altura}
 const view={z:30,px:0,py:0};
-const cv=$('#c2d'), ctx=cv.getContext('2d');
+let cv=$('#c2d'), ctx=cv.getContext('2d');
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1800)};
 
 /* =====================================================================
@@ -838,17 +840,60 @@ function lista(){
   const pm=pasilloMinimo(),ch=$('#chPas');
   if(items.length>1&&pm<Infinity){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
   $('#over').innerHTML='';
-  $('#bPedir').disabled=!items.length;
+  $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;
 }
 const money2=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-$('#bPedir').onclick=()=>{
-  if(!items.length)return;
+function armarPresu(){
   const pr=presupuesto(linea), otra=linea==='TB'?'TC':'TB', ot=presupuesto(otra);
   const tieneP=items.some(i=>porSku[i.sku].fam==='piramide');
-  const presu={negocio,negocioNom:NEGOCIOS[negocio].nom,local:`${room.w.toFixed(2)} × ${room.l.toFixed(2)} m (${(room.w*room.l).toFixed(0)} m²)`,
+  return {negocio,negocioNom:NEGOCIOS[negocio].nom,local:`${room.w.toFixed(2)} × ${room.l.toFixed(2)} m (${(room.w*room.l).toFixed(0)} m²)`,
     linea,lineas:pr.lineas,total:pr.total,otraLinea:tieneP?{linea:otra,total:ot.total}:null,conPlano:!!plano,fecha:new Date().toISOString()};
-  ls.set('veo_t_plano',presu);
+}
+/* Imagen 2D en alta resolución: se dibuja el mismo plano en un lienzo aparte */
+function imagen2D(Wl=900,Hl=1000,esc2=2){
+  const off=document.createElement('canvas');off.width=Wl*esc2;off.height=Hl*esc2;
+  Object.defineProperty(off,'clientWidth',{value:Wl});Object.defineProperty(off,'clientHeight',{value:Hl});
+  const sv={cv,ctx,view:{...view},sel,hover,fantasma,cotasOn,planoOn,modo};
+  cv=off;ctx=off.getContext('2d');ctx.setTransform(esc2,0,0,esc2,0,0);
+  sel=null;hover=null;fantasma=null;guias=[];cotasOn=true;planoOn=false;modo='sel';
+  // encuadre ajustado al local y fondo blanco
+  const m=0.9;view.z=Math.min(Wl/(room.w+m*2),Hl/(room.l+m*2));view.px=Wl/2-room.w/2*view.z;view.py=Hl/2-room.l/2*view.z;
+  let url=null;
+  try{dib();url=off.toDataURL('image/png');}
+  finally{cv=sv.cv;ctx=sv.ctx;Object.assign(view,sv.view);sel=sv.sel;hover=sv.hover;fantasma=sv.fantasma;cotasOn=sv.cotasOn;planoOn=sv.planoOn;modo=sv.modo;}
+  return url;
+}
+/* Foto 3D: carga el visor si hace falta y toma una imagen grande */
+async function imagen3D(){
+  try{
+    await cargar3D();const s0=sel;sel=null;build3D();encuadrar();
+    const w=1600,h=1000;rnd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+    for(let i=0;i<3;i++){ctrl.update();rnd.render(esc,cam);}
+    const url=rnd.domElement.toDataURL('image/jpeg',0.86);
+    sel=s0;r3size();if(enVista3())build3D();return url;
+  }catch(e){console.warn('3D para PDF',e);return null;}
+}
+async function prepararImgs(){
+  const img2d=imagen2D(), img3d=await imagen3D();
+  const v={img2d,img3d,ts:Date.now()};try{await VeoPDF.guardarImgs(v);}catch(e){}
+  return v;
+}
+$('#bPedir').onclick=async()=>{
+  if(!items.length)return;
+  const b=$('#bPedir');b.disabled=true;b.textContent='Preparando…';
+  ls.set('veo_t_plano',armarPresu());
+  try{await prepararImgs();}catch(e){console.warn(e);}
   location.href='tienda.html?cotizar=plano';
+};
+$('#bPdf').onclick=async()=>{
+  if(!items.length)return;
+  const b=$('#bPdf');b.disabled=true;b.textContent='…';
+  try{
+    const v=await prepararImgs();
+    const doc=await VeoPDF.crear({numero:'',cliente:ls.get('veo_t_cliente')||{},presu:armarPresu(),img2d:v.img2d,img3d:v.img3d});
+    doc.save('Presupuesto-VEOYOCA-'+NEGOCIOS[negocio].nom+'.pdf');
+  }catch(e){console.error(e);toast('No se pudo crear el PDF. Revisa tu conexión.');}
+  b.disabled=false;b.textContent='PDF';
 };
 
 function cambio(rehacer3d=true){registrar();barra();lista();dib();guardar();if(rehacer3d&&enVista3())build3D();else if(enVista3())marcar3();}
