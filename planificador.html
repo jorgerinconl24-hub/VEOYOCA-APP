@@ -158,6 +158,20 @@ td.mono{font-family:'IBM Plex Mono',monospace}
 .shot-f{display:flex;align-items:center;gap:9px;padding:9px 11px}
 .shot-f span{flex:1;font:500 11px 'IBM Plex Mono',monospace;color:var(--steel)}
 
+/* ---------- render realista (Higgsfield) ---------- */
+.ia{padding:0 11px 11px}
+.ia:empty{display:none}
+.ia-st{font-size:12px;color:var(--steel);padding:6px 0;line-height:1.5}
+.ia-st.err{color:var(--danger)}
+.ia img,.ia video{width:100%;display:block;border-radius:var(--r);background:#000}
+.ia-cap{display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap}
+.ilus{font:600 10px 'IBM Plex Mono',monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--steel);margin-right:auto}
+.ia-cap a.btn{text-decoration:none;display:inline-block}
+.cli{font:600 11px 'Archivo',sans-serif;background:var(--signal);color:var(--ink);padding:5px 9px;border-radius:var(--r);white-space:nowrap}
+.ov-h select{width:auto;font-family:Archivo,sans-serif}
+.ov-h label{font-size:12px;color:#C9D1D9}
+[hidden]{display:none!important}
+
 .dlg{
   position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:70;
   background:var(--surface);border-radius:var(--r);padding:18px;width:308px;
@@ -187,6 +201,8 @@ td.mono{font-family:'IBM Plex Mono',monospace}
       <button id="m3d">Vista 3D</button>
     </div>
     <div class="bar-spacer"></div>
+    <span class="cli" id="pcli" hidden></span>
+    <button class="btn dark" id="brcli" hidden>Renders del cliente</button>
     <input type="text" id="pnom" value="Proyecto sin título" style="width:190px;background:#232A32;border-color:#333C46;color:#DFE5EB;font-family:Archivo,sans-serif">
     <button class="btn dark" id="bguardar">Guardar</button>
     <button class="btn dark" id="babrir">Abrir</button>
@@ -266,6 +282,17 @@ td.mono{font-family:'IBM Plex Mono',monospace}
     <div class="ov-h">
       <h2 id="ovt">Imágenes del proyecto</h2>
       <div class="bar-spacer"></div>
+      <label for="pneg" id="lneg">Tipo de negocio</label>
+      <select id="pneg">
+        <option value="supermercado">Supermercado</option>
+        <option value="farmacia">Farmacia</option>
+        <option value="ferreteria">Ferretería</option>
+        <option value="ropa">Tienda de ropa</option>
+        <option value="panaderia">Panadería</option>
+        <option value="licoreria">Licorería</option>
+        <option value="bodega">Bodega</option>
+        <option value="otro">Otro</option>
+      </select>
       <button class="btn" id="bdlall">Descargar todas</button>
       <button class="btn dark" id="bovx">Cerrar</button>
     </div>
@@ -949,18 +976,156 @@ $('#brender').onclick=async()=>{
     cam.lookAt(...v.t); cam.updateProjectionMatrix();
     rnd.render(esc,cam);
     const url=rnd.domElement.toDataURL('image/png');
-    window._shots.push({url,name:`${nom}-${i+1}.png`});
+    const jpg=rnd.domElement.toDataURL('image/jpeg',0.9);   // más liviana para el render realista
+    window._shots.push({url,jpg,vista:v.n,name:`${nom}-${i+1}.png`});
     g.insertAdjacentHTML('beforeend',
       `<div class="shot"><img src="${url}" alt="${v.n}">
        <div class="shot-f"><span>${i+1} · ${v.n}</span>
-       <button class="btn" data-i="${i}">Descargar</button></div></div>`);
+       <button class="btn" data-i="${i}">Descargar</button>
+       <button class="btn primary" data-ia="${i}">Render realista</button></div>
+       <div class="ia" id="ia${i}"></div></div>`);
   });
 
   g.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>bajar(window._shots[+b.dataset.i]));
+  g.querySelectorAll('button[data-ia]').forEach(b=>b.onclick=()=>renderRealista(+b.dataset.ia,b));
   rnd.setSize(rw,rh,false); r3size(); encuadrar();
   $('#ovt').textContent=$('#pnom').value||'Imágenes del proyecto';
+  $('#bdlall').hidden=false; $('#pneg').hidden=false; $('#lneg').hidden=false;
   $('#ov').classList.add('on');
 };
+
+/* ===================== render realista y video (Higgsfield) =====================
+   El trabajo lo hace el webhook (/plano/render) con la API key guardada en Render.
+   Aquí solo se manda la vista 3D, se consulta el estado y se muestra el resultado.
+   Usa la misma sesión de Firebase con la que se entra a la app VEOYOCA.
+   ================================================================================ */
+const API='https://veoyoca-webhook.onrender.com';
+const FB={apiKey:'AIzaSyD-fyGTFiZgn_FfZN-VC0fS_rFNtVsg5kc',authDomain:'veoyoca-54caf.firebaseapp.com',projectId:'veoyoca-54caf',storageBucket:'veoyoca-54caf.firebasestorage.app',messagingSenderId:'510700319861',appId:'1:510700319861:web:1cc96074cec81134a7f43c'};
+const QS=new URLSearchParams(location.search);
+const CLIENTE={id:QS.get('cliente')||'',nombre:QS.get('nombre')||''};
+let _auth=null;
+
+async function token(){
+  if(!_auth){
+    const fapp=await import('https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js');
+    const fa=await import('https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js');
+    const app=fapp.getApps().length?fapp.getApps()[0]:fapp.initializeApp(FB);
+    _auth=fa.getAuth(app);
+    await new Promise(r=>{const off=fa.onAuthStateChanged(_auth,()=>{off();r();});});
+  }
+  if(!_auth.currentUser) throw new Error('Inicia sesión en la app VEOYOCA en este navegador y vuelve a intentar.');
+  return _auth.currentUser.getIdToken();
+}
+async function api(ruta,datos){
+  const tk=await token();
+  const h={'Authorization':'Bearer '+tk};
+  if(datos) h['Content-Type']='application/json';
+  const r=await fetch(API+ruta,{method:datos?'POST':'GET',headers:h,body:datos?JSON.stringify(datos):undefined});
+  let j={}; try{j=await r.json()}catch(e){}
+  if(!r.ok) throw new Error(j.error||('El servidor respondió '+r.status));
+  return j;
+}
+const pausa=ms=>new Promise(r=>setTimeout(r,ms));
+async function esperar(id,maxMin,alAvanzar){
+  const fin=Date.now()+maxMin*60000; let n=0;
+  while(Date.now()<fin){
+    await pausa(n++<3?3000:5000);
+    let r; try{ r=await api('/plano/render/'+encodeURIComponent(id)); }catch(e){ if(/sesi|401/i.test(e.message)) throw e; continue; }
+    if(r.estado==='listo') return r;
+    if(r.estado==='error') throw new Error(r.error||'No se pudo generar.');
+    if(alAvanzar) alAvanzar(Math.round((Date.now()-(fin-maxMin*60000))/1000));
+  }
+  throw new Error('Está tardando más de lo normal. Abre "Renders del cliente" en unos minutos: quedará guardado ahí.');
+}
+function estado(box,txt,err){box.innerHTML='';const d=document.createElement('div');d.className='ia-st'+(err?' err':'');d.textContent=txt;box.appendChild(d);}
+
+function tarjetaResultado(box,r){
+  box.innerHTML='';
+  const media=document.createElement(r.tipo==='video'?'video':'img');
+  media.src=r.url;
+  if(r.tipo==='video'){media.controls=true;media.playsInline=true;}
+  else media.alt='Render realista'+(r.vista?' · '+r.vista:'');
+  const cap=document.createElement('div'); cap.className='ia-cap';
+  const ilus=document.createElement('span'); ilus.className='ilus'; ilus.textContent='Imagen ilustrativa';
+  const a=document.createElement('a'); a.className='btn'; a.href=r.url; a.target='_blank'; a.rel='noopener'; a.textContent=r.tipo==='video'?'Abrir video':'Abrir';
+  cap.append(ilus,a);
+  if(r.tipo!=='video'){
+    const bv=document.createElement('button'); bv.className='btn primary'; bv.textContent='Video recorrido';
+    bv.onclick=()=>videoRecorrido(r,bv);
+    cap.append(bv);
+  }
+  const vbox=document.createElement('div'); vbox.className='ia'; vbox.style.padding='8px 0 0';
+  box.append(media,cap,vbox);
+  box._vbox=vbox;
+}
+
+async function renderRealista(i,btn){
+  const s=(window._shots||[])[i]; if(!s) return;
+  const box=$('#ia'+i);
+  btn.disabled=true;
+  estado(box,'Enviando la vista a Higgsfield…');
+  try{
+    const r=await api('/plano/render',{
+      tipo:'imagen', imagen:s.jpg.split(',')[1], mime:'image/jpeg', vista:s.vista,
+      proyecto:$('#pnom').value, negocio:$('#pneg').value,
+      clienteId:CLIENTE.id, clienteNombre:CLIENTE.nombre
+    });
+    estado(box,'Generando el render realista… suele tardar menos de un minuto.');
+    const fin=await esperar(r.id,4,seg=>estado(box,`Generando el render realista… ${seg} s`));
+    tarjetaResultado(box,fin);
+  }catch(e){ estado(box,e.message,true); }
+  btn.disabled=false;
+}
+
+async function videoRecorrido(render,btn){
+  const box=btn.closest('.ia')._vbox || btn.closest('.ia');
+  if(!confirm('El video recorrido cuesta más que una imagen (aprox. 1 a 2 USD). ¿Generarlo?')) return;
+  btn.disabled=true;
+  estado(box,'Enviando a Higgsfield…');
+  try{
+    const r=await api('/plano/render',{
+      tipo:'video', fuenteUrl:render.url, vista:render.vista, proyecto:$('#pnom').value,
+      negocio:$('#pneg').value, clienteId:CLIENTE.id, clienteNombre:CLIENTE.nombre
+    });
+    const fin=await esperar(r.id,12,seg=>estado(box,`Generando el video recorrido… ${Math.floor(seg/60)} min ${seg%60} s (suele tardar 2 a 5 min)`));
+    box.innerHTML='';
+    const v=document.createElement('video'); v.src=fin.url; v.controls=true; v.playsInline=true;
+    const cap=document.createElement('div'); cap.className='ia-cap';
+    const ilus=document.createElement('span'); ilus.className='ilus'; ilus.textContent='Video ilustrativo';
+    const a=document.createElement('a'); a.className='btn'; a.href=fin.url; a.target='_blank'; a.rel='noopener'; a.textContent='Abrir video';
+    cap.append(ilus,a); box.append(v,cap);
+  }catch(e){ estado(box,e.message,true); btn.disabled=false; }
+}
+
+async function verRendersCliente(){
+  const g=$('#ovg'); g.innerHTML='';
+  window._shots=[];
+  $('#ovt').textContent='Renders de '+(CLIENTE.nombre||'este cliente');
+  $('#bdlall').hidden=true; $('#pneg').hidden=true; $('#lneg').hidden=true;
+  $('#ov').classList.add('on');
+  const st=document.createElement('div'); st.className='ia-st'; st.style.color='#C9D1D9'; st.textContent='Cargando…'; g.appendChild(st);
+  try{
+    const {renders}=await api('/plano/renders?cliente='+encodeURIComponent(CLIENTE.id));
+    g.innerHTML='';
+    if(!renders.length){ st.textContent='Este cliente todavía no tiene renders. Genera las imágenes y toca "Render realista".'; g.appendChild(st); return; }
+    renders.forEach(r=>{
+      const card=document.createElement('div'); card.className='shot';
+      const box=document.createElement('div'); box.className='ia'; box.style.paddingTop='11px';
+      const f=document.createElement('div'); f.className='shot-f';
+      const sp=document.createElement('span');
+      sp.textContent=(r.tipo==='video'?'Video · ':'Render · ')+(r.vista||'')+' · '+new Date(r.creado).toLocaleDateString('es-VE')+(r.usuario?' · '+r.usuario:'');
+      f.appendChild(sp);
+      card.append(box,f); g.appendChild(card);
+      tarjetaResultado(box,r);
+    });
+  }catch(e){ st.textContent=e.message; st.classList.add('err'); }
+}
+
+if(CLIENTE.id){
+  $('#pcli').hidden=false; $('#pcli').textContent='Cliente: '+(CLIENTE.nombre||CLIENTE.id);
+  $('#brcli').hidden=false; $('#brcli').onclick=verRendersCliente;
+  if(CLIENTE.nombre && $('#pnom').value==='Proyecto sin título') $('#pnom').value='Local '+CLIENTE.nombre;
+}
 function bajar({url,name}){const a=document.createElement('a');a.href=url;a.download=name;a.click()}
 $('#bdlall').onclick=()=>(window._shots||[]).forEach((s,i)=>setTimeout(()=>bajar(s),i*260));
 $('#bovx').onclick=()=>$('#ov').classList.remove('on');
