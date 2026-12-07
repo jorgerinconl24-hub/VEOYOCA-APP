@@ -297,6 +297,14 @@ const CATALOGO = [
   {sku:'EE-040',fam:'estante',nom:'Estante esquelético 2.00 × 0.40',an:0.93,fo:0.40,al:2.00,ent:5,tipo:'estante',rol:'pared',k:'Estante esqueletico 2,00x0,93x0,40 un refuerzo 5'}
 ];
 const porSku = Object.fromEntries(CATALOGO.map(c=>[c.sku,c]));
+/* Medida especial: "PC-170@0.90" = pirámide central 1.70 de 0.90 m de largo. Se crea al vuelo
+   a partir del modelo base; el precio es proporcional al largo (estimado, lo confirma un asesor). */
+function asegurarSku(sku){
+  if(porSku[sku])return porSku[sku];
+  const m=/^(.+)@(\d+(?:\.\d+)?)$/.exec(String(sku||''));if(!m||!porSku[m[1]])return null;
+  const b=porSku[m[1]],an=+m[2];
+  return porSku[sku]={...b,sku,an,nom:`${b.nom} · ${an.toFixed(2)} m (medida especial)`,aprox:true,factor:an/b.an};
+}
 
 /* Precios desde la lista */
 const LISTA = (window.VEO_CATALOGO||[]).map(p=>({...p,kn:normK(p.k)}));
@@ -305,7 +313,7 @@ const _cachePrecio={};
 function buscar(k,lin){const kk=normK(k.replace('{L}',lin)), key=kk;
   if(!(key in _cachePrecio)){_cachePrecio[key]=LISTA.find(p=>p.kn.startsWith(kk))||null;}
   return _cachePrecio[key];}
-const precioDe=(sku,lin=linea)=>{const p=buscar(porSku[sku].k,lin);return p?p.p:0;};
+const precioDe=(sku,lin=linea)=>{const p=buscar(porSku[sku].k,lin);return p?Math.round(p.p*(porSku[sku].factor||1)*100)/100:0;};
 const nombreDe=(sku,lin=linea)=>porSku[sku].fam==='piramide'?`${porSku[sku].nom} línea ${lin}`:porSku[sku].nom;
 
 /* Complementos que no van en el plano pero sí en el presupuesto (k = inicio de la descripción) */
@@ -379,6 +387,7 @@ let room={w:8,l:12,dpos:'c',dw:1.6};
 let negocio='super', linea='TB';
 let items=[], sel=null, uid=1, sobran=[];
 let plano=null, planoOn=true;  // {img}
+const esLinea=()=>!!(geo&&geo.linea);   // el plano es una línea de muebles, no un local
 let geo=null;   // geometría real leída del plano: {perim:[[x,y]...]|null, muros:[{a,b,g}], columnas:[{x,y,an,fo}], altura}
 const view={z:30,px:0,py:0};
 let cv=$('#c2d'), ctx=cv.getContext('2d');
@@ -414,6 +423,7 @@ function zonaEntrada(){const d=puerta();return {x0:d.x0-0.6,x1:d.x1+0.6,y0:room.
    ARMADO AUTOMÁTICO
    ===================================================================== */
 function armar(){
+  if(esLinea()){items=JSON.parse(JSON.stringify(geo.lineaItems||[]));sel=null;uid=Math.max(0,...items.map(i=>i.id))+1;cambio();return;}
   const N=NEGOCIOS[negocio], P=N.pasillo, W=room.w, L=room.l;
   items=[]; sel=null; uid=1;
   // Oferta de muebles: recomendado = ilimitado; carrito = lo que eligió el cliente
@@ -549,7 +559,7 @@ function pasilloMinimo(){ // verificación rápida: menor separación entre mueb
 const w2s=(x,y)=>[x*view.z+view.px,y*view.z+view.py];
 const s2w=(x,y)=>[(x-view.px)/view.z,(y-view.py)/view.z];
 function resize(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);dib();}
-function ajustar(){const W=cv.clientWidth||360,H=cv.clientHeight||400,m=1.4;
+function ajustar(){const W=cv.clientWidth||360,H=cv.clientHeight||400,m=esLinea()?0.2:1.4;
   view.z=Math.min(W/(room.w+m*2),H/(room.l+m*2));view.px=W/2-room.w/2*view.z;view.py=H/2-room.l/2*view.z;}
 function dib(){
   const W=cv.clientWidth,H=cv.clientHeight;
@@ -557,10 +567,11 @@ function dib(){
   const [a,b]=w2s(0,0),[c,d]=w2s(room.w,room.l);
   // piso y retícula de 1 m
   ctx.fillStyle='#FBFAF6';ctx.fillRect(a,b,c-a,d-b);
-  if(plano&&planoOn){ctx.save();ctx.globalAlpha=.35;ctx.drawImage(plano.img,a,b,c-a,d-b);ctx.restore();}
+  if(plano&&planoOn&&!esLinea()){ctx.save();ctx.globalAlpha=.35;ctx.drawImage(plano.img,a,b,c-a,d-b);ctx.restore();}
   ctx.strokeStyle='#EAE6DC';ctx.lineWidth=1;
   for(let x=1;x<room.w;x++){const sx=w2s(x,0)[0];ctx.beginPath();ctx.moveTo(sx,b);ctx.lineTo(sx,d);ctx.stroke();}
   for(let y=1;y<room.l;y++){const sy=w2s(0,y)[1];ctx.beginPath();ctx.moveTo(a,sy);ctx.lineTo(c,sy);ctx.stroke();}
+  if(esLinea()){dibLinea();dibMuebles();dibCotas();dibExtras();return;}
   // zona de entrada
   const ze=zonaEntrada();const[e0,e1]=w2s(ze.x0,ze.y0),[e2,e3]=w2s(ze.x1,ze.y1);
   ctx.fillStyle='#FFC83D22';ctx.fillRect(e0,e1,e2-e0,e3-e1);
@@ -587,6 +598,26 @@ function dib(){
   ctx.save();ctx.translate(a-8,(b+d)/2);ctx.rotate(-Math.PI/2);ctx.textBaseline='bottom';ctx.fillText(room.l.toFixed(2)+' m',0,0);ctx.restore();
   // muebles como bloques, cotas y ayudas
   dibMuebles();dibCotas();dibExtras();
+}
+
+/* Plano de una LÍNEA de muebles: columnas, cota de cada módulo y cota total, como el plano del arquitecto */
+function dibLinea(){
+  ctx.fillStyle='#8E9590';geo.columnas.forEach(c=>{const [x,y]=w2s(c.x-c.an/2,c.y-c.fo/2);ctx.fillRect(x,y,c.an*view.z,c.fo*view.z);
+    ctx.strokeStyle='#4A524E';ctx.lineWidth=1;ctx.strokeRect(x,y,c.an*view.z,c.fo*view.z);});
+  if(!items.length)return;
+  const B=items.map(caja2),x0=Math.min(...B.map(b=>b.x0)),x1=Math.max(...B.map(b=>b.x1)),y0=Math.min(...B.map(b=>b.y0)),y1=Math.max(...B.map(b=>b.y1));
+  const R='#D92D20';ctx.strokeStyle=R;ctx.fillStyle=R;ctx.lineWidth=1;ctx.textAlign='center';ctx.textBaseline='bottom';
+  const cota=(p0,p1,yy,txt,fs)=>{const [a,b]=w2s(p0,yy),[c]=w2s(p1,yy);if(c-a<16)return;
+    ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,b);ctx.moveTo(a,b-4);ctx.lineTo(a,b+4);ctx.moveTo(c,b-4);ctx.lineTo(c,b+4);ctx.stroke();
+    ctx.font=`700 ${fs}px Manrope,sans-serif`;const w=ctx.measureText(txt).width+6;ctx.fillStyle='#FBFAF6';ctx.fillRect((a+c)/2-w/2,b-fs-4,w,fs+2);ctx.fillStyle=R;ctx.fillText(txt,(a+c)/2,b-2);};
+  // módulos de una fila horizontal: cota de cada uno debajo
+  const fila=items.filter(i=>Math.abs(caja2(i).y1-y1)<0.05).map(caja2).sort((a,b)=>a.x0-b.x0);
+  fila.forEach(b=>cota(b.x0,b.x1,y1+0.35,(b.x1-b.x0).toFixed(2),11));
+  cota(x0,x1,y1+0.8,(x1-x0).toFixed(2)+' m',12.5);
+  // fondo a la derecha
+  const [fx,fy0]=w2s(x1+0.3,y0),[,fy1]=w2s(x1+0.3,y1);
+  if(fy1-fy0>14){ctx.beginPath();ctx.moveTo(fx,fy0);ctx.lineTo(fx,fy1);ctx.moveTo(fx-4,fy0);ctx.lineTo(fx+4,fy0);ctx.moveTo(fx-4,fy1);ctx.lineTo(fx+4,fy1);ctx.stroke();
+    ctx.save();ctx.translate(fx+4,(fy0+fy1)/2);ctx.rotate(-Math.PI/2);ctx.font='700 11px Manrope,sans-serif';ctx.textBaseline='top';ctx.fillText((y1-y0).toFixed(2),0,0);ctx.restore();}
 }
 
 /* =====================================================================
@@ -834,6 +865,7 @@ $('#pick').addEventListener('click',e=>{if(e.target.id==='pick')$('#pick').hidde
 function resumen(){const g={};items.forEach(i=>g[i.sku]=(g[i.sku]||0)+1);return Object.entries(g).sort((a,b)=>precioDe(b[0])*b[1]-precioDe(a[0])*a[1]);}
 function complementos(){
   const cajas=items.filter(i=>porSku[i.sku].rol==='caja').length;
+  if(esLinea())return [];   // una línea de muebles no lleva cestas, carros ni balanzas
   return (EXTRAS[negocio]?EXTRAS[negocio](cajas):[]).filter(e=>e.n>0).map(e=>({p:buscar(e.k,linea),n:e.n})).filter(e=>e.p);
 }
 function presupuesto(lin){ // líneas y total con la línea de pirámides indicada
@@ -854,21 +886,23 @@ function lista(){
   const tTB=linea==='TB'?pr.total:ot.total, tTC=linea==='TC'?pr.total:ot.total;
   $('#totTB').textContent=tieneP?money(tTB):'—';$('#totTC').textContent=tieneP?money(tTC):'—';
   const area=room.w*room.l;
-  $('#chArea').textContent=`${room.w.toFixed(1)} × ${room.l.toFixed(1)} m · ${area.toFixed(0)} m² · ${items.length} muebles`;
+  $('#chArea').textContent=esLinea()?`Línea de ${largoLinea().toFixed(2)} m · ${items.length} muebles`:`${room.w.toFixed(1)} × ${room.l.toFixed(1)} m · ${area.toFixed(0)} m² · ${items.length} muebles`;
   const pm=pasilloMinimo(),ch=$('#chPas');
   if(items.length>1&&pm<Infinity){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
   $('#over').innerHTML='';
   $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;$('#bFoto').disabled=!items.length;
 }
+function largoLinea(){if(!items.length)return 0;const B=items.map(caja2);return Math.max(Math.max(...B.map(b=>b.x1))-Math.min(...B.map(b=>b.x0)),Math.max(...B.map(b=>b.y1))-Math.min(...B.map(b=>b.y0)));}
 const money2=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 function armarPresu(){
   const pr=presupuesto(linea), otra=linea==='TB'?'TC':'TB', ot=presupuesto(otra);
   const tieneP=items.some(i=>porSku[i.sku].fam==='piramide');
-  return {negocio,negocioNom:NEGOCIOS[negocio].nom,local:`${room.w.toFixed(2)} × ${room.l.toFixed(2)} m (${(room.w*room.l).toFixed(0)} m²)`,
+  return {negocio,negocioNom:NEGOCIOS[negocio].nom,local:esLinea()?`Línea de muebles de ${largoLinea().toFixed(2)} m`:`${room.w.toFixed(2)} × ${room.l.toFixed(2)} m (${(room.w*room.l).toFixed(0)} m²)`,
     linea,lineas:pr.lineas,total:pr.total,otraLinea:tieneP?{linea:otra,total:ot.total}:null,conPlano:!!plano,fecha:new Date().toISOString()};
 }
 /* Imagen 2D en alta resolución: se dibuja el mismo plano en un lienzo aparte */
 function imagen2D(Wl=900,Hl=1000,esc2=2){
+  if(esLinea())Hl=Math.max(380,Math.round(Wl*(room.l+1.8)/(room.w+1.8)));   // una fila es larga y baja: lámina apaisada
   const off=document.createElement('canvas');off.width=Wl*esc2;off.height=Hl*esc2;
   Object.defineProperty(off,'clientWidth',{value:Wl});Object.defineProperty(off,'clientHeight',{value:Hl});
   const sv={cv,ctx,view:{...view},sel,hover,fantasma,cotasOn,planoOn,modo};
@@ -884,8 +918,8 @@ function imagen2D(Wl=900,Hl=1000,esc2=2){
 /* Foto 3D: carga el visor si hace falta y toma una imagen grande */
 async function imagen3D(){
   try{
-    await cargar3D();const s0=sel;sel=null;build3D();encuadrar();
-    const w=1600,h=1000;rnd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+    await cargar3D();const s0=sel;sel=null;build3D();
+    const w=1600,h=1000;rnd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();encuadrar();
     for(let i=0;i<3;i++){ctrl.update();rnd.render(esc,cam);}
     const url=rnd.domElement.toDataURL('image/jpeg',0.86);
     sel=s0;r3size();if(enVista3())build3D();return url;
@@ -945,7 +979,13 @@ $('#fPlano').onchange=async e=>{
     plano={img};$('#thumb').src=img.src;$('#thumb').hidden=false;$('#bPlanoOp').hidden=false;dib();
     m.innerHTML='<div class="msg info">Leyendo las medidas con IA…</div>';
     const r=await leerPlanoIA(img);
-    if(r&&r.ok){
+    if(r&&r.ok&&r.linea){
+      geo=r.geo;room={w:r.ancho,l:r.largo,dpos:'c',dw:1.6};
+      $('#w').value=r.ancho.toFixed(2);$('#l').value=r.largo.toFixed(2);
+      items=JSON.parse(JSON.stringify(geo.lineaItems));sel=null;uid=Math.max(0,...items.map(i=>i.id))+1;
+      ajustar();cambio();m.innerHTML=msgLinea(r);
+      $('.viewer').scrollIntoView({behavior:'smooth',block:'start'});
+    }else if(r&&r.ok){
       geo=r.geo;
       $('#w').value=r.ancho.toFixed(2);$('#l').value=r.largo.toFixed(2);
       leerMedidas();ajustar();cambio();
@@ -985,6 +1025,7 @@ async function leerPlanoIA(img){
 }
 /* Convierte la respuesta del endpoint al formato de esta página */
 function geometria(j){
+  if(j.tipo==='linea'||(!(j.paredes||[]).length&&(j.muebles||[]).length)) return geometriaLinea(j);
   const paredes=(j.paredes||[]).filter(p=>Array.isArray(p.pts)&&p.pts.length>=2);
   if(!paredes.length) return {ok:false,error:'No se reconocieron paredes en el plano'};
   const todos=paredes.flatMap(p=>p.pts);
@@ -1006,6 +1047,57 @@ function geometria(j){
   const columnas=(j.columnas||[]).map(c=>({x:c.x-x0,y:c.y-y0,an:c.an||0.4,fo:c.fo||0.4}));
   return {ok:true,ancho,largo,notas:j.notas||'',geo:{perim,muros,columnas,altura:j.altura||3}};
 }
+
+/* Plano de una LÍNEA de muebles (no de un local): cada mueble leído pasa a su pieza del
+   catálogo, con su largo real. Alrededor se deja un pasillo de 1.20 m para verla en 2D y 3D. */
+const TIPO_MUEBLE={piramide_central:'PC-170',piramide_pared:'PP-170',piramide_cabezal:'PK-170',checkout:'CO-190',nevera:'RF-1050',
+  mostrador:'MS-200',vitrina:'VM-120',estante_farmacia:'FD-200',estante:'EE-040'};
+function piezaDeMueble(m){
+  const base=TIPO_MUEBLE[m.tipo];if(!base)return null;
+  const c=porSku[base];let an=+m.an,fo=+m.fo,rot=+m.rot||0;
+  // dibujado de lado (ej. cabezal de 0.40 en la fila y 0.77 de fondo): se gira
+  if(Math.abs(an-c.an)>0.1&&Math.abs(an-c.fo)<0.1&&Math.abs(fo-c.an)<0.12){rot=(rot+90)%360;[an,fo]=[fo,an];}
+  if(c.fam==='piramide'){
+    const sku=Math.abs(an-c.an)<=0.06?base:base+'@'+an.toFixed(2);
+    return asegurarSku(sku)?{sku,rot}:{sku:base,rot};
+  }
+  // el resto: la pieza de su familia con el largo más parecido
+  const alt=CATALOGO.filter(x=>x.fam===c.fam).sort((a,b)=>Math.abs(a.an-an)-Math.abs(b.an-an))[0]||c;
+  return {sku:alt.sku,rot};
+}
+function geometriaLinea(j){
+  const M=1.2, muebles=(j.muebles||[]).filter(m=>m.an>0&&m.fo>0), cols=(j.columnas||[]);
+  if(!muebles.length) return {ok:false,error:'No se reconocieron muebles en el plano'};
+  const rect=(x,y,w,h)=>({x0:x-w/2,x1:x+w/2,y0:y-h/2,y1:y+h/2});
+  const R=muebles.map(m=>(m.rot===90||m.rot===270)?rect(m.x,m.y,m.fo,m.an):rect(m.x,m.y,m.an,m.fo)).concat(cols.map(c=>rect(c.x,c.y,c.an||0.4,c.fo||0.4)));
+  const bx0=Math.min(...R.map(r=>r.x0)),by0=Math.min(...R.map(r=>r.y0)),bx1=Math.max(...R.map(r=>r.x1)),by1=Math.max(...R.map(r=>r.y1));
+  const ancho=+(bx1-bx0+M*2).toFixed(2),largo=+(by1-by0+M*2).toFixed(2);
+  if(!(ancho<=80&&largo<=80)) return {ok:false,error:'La línea leída es demasiado larga'};
+  const mx=x=>+(x-bx0+M).toFixed(3),my=y=>+(y-by0+M).toFixed(3);
+  const items=[];let omitidos=0,id=1;
+  muebles.forEach(m=>{const p=piezaDeMueble(m);if(!p){omitidos++;return;}items.push({id:id++,sku:p.sku,x:mx(m.x),y:my(m.y),rot:p.rot});});
+  if(!items.length) return {ok:false,error:'Los muebles del plano no están en nuestro catálogo'};
+  const columnas=cols.map(c=>({x:mx(c.x),y:my(c.y),an:c.an||0.4,fo:c.fo||0.4}));
+  return {ok:true,linea:true,ancho,largo,omitidos,notas:j.notas||'',
+    geo:{perim:null,muros:[],columnas,altura:j.altura||3,linea:true,lineaItems:items}};
+}
+// Altura de las pirámides de la línea (el plano en planta no la dice)
+function alturaLinea(){const p=items.find(i=>porSku[i.sku].fam==='piramide');return p&&/-200/.test(p.sku)?'200':'170';}
+function cambiarAltura(h){
+  const cambia=lst=>lst.forEach(i=>{if(porSku[i.sku].fam!=='piramide')return;const n=i.sku.replace(/-(170|200)/,'-'+h);if(asegurarSku(n))i.sku=n;});
+  cambia(items);if(geo&&geo.lineaItems)cambia(geo.lineaItems);
+  document.querySelectorAll('#mPlano [data-alt]').forEach(b=>b.classList.toggle('on',b.dataset.alt===h));
+  cambio();
+}
+function msgLinea(r){
+  const n=items.length,esp=items.filter(i=>porSku[i.sku].factor).length,alt=alturaLinea();
+  return `<div class="msg ok">Línea de muebles leída: ${n} mueble${n>1?'s':''}, ${largoLinea().toFixed(2)} m de largo${geo.columnas.length?` · ${geo.columnas.length} columna${geo.columnas.length>1?'s':''}`:''}. Revisa que coincida con las cotas del plano.</div>`
+    +`<div class="msg info" style="margin-top:6px">Altura de las pirámides: <span class="seg" style="display:inline-flex;vertical-align:middle;margin-left:4px"><button type="button" data-alt="170" class="${alt==='170'?'on':''}">1.70 m</button><button type="button" data-alt="200" class="${alt==='200'?'on':''}">2.00 m</button></span></div>`
+    +(esp?`<div class="msg info" style="margin-top:6px">${esp} pieza${esp>1?'s':''} con medida especial (fuera de catálogo): su precio es estimado y lo confirma un asesor.</div>`:'')
+    +(r&&r.omitidos?`<div class="msg info" style="margin-top:6px">${r.omitidos} mueble${r.omitidos>1?'s':''} del plano no está${r.omitidos>1?'n':''} en el catálogo: agrégalo${r.omitidos>1?'s':''} con “+ Agregar mueble”.</div>`:'')
+    +(r&&r.notas?`<div class="msg info" style="margin-top:6px">La IA asumió: ${r.notas.replace(/</g,'&lt;')}</div>`:'');
+}
+$('#mPlano').addEventListener('click',e=>{const b=e.target.closest('[data-alt]');if(b)cambiarAltura(b.dataset.alt);});
 
 /* =====================================================================
    3D — mismo motor paramétrico del planificador
@@ -1216,7 +1308,7 @@ function build3D(){
   if(!rnd)return;grupo.clear();
   const W=room.w,L=room.l,cx=W/2,cy=L/2,AL=2.8,G=0.15;
   MAT.piso.map.repeat.set(W/1.2,L/1.2);let matPiso=MAT.piso;
-  if(plano&&planoOn){const tx=new THREE.CanvasTexture((()=>{const c=document.createElement('canvas');c.width=plano.img.width;c.height=plano.img.height;const x=c.getContext('2d');x.fillStyle='#F4F1EA';x.fillRect(0,0,c.width,c.height);x.globalAlpha=.5;x.drawImage(plano.img,0,0);return c;})());tx.colorSpace=THREE.SRGBColorSpace;matPiso=new THREE.MeshStandardMaterial({map:tx,roughness:.94});}
+  if(plano&&planoOn&&!esLinea()){const tx=new THREE.CanvasTexture((()=>{const c=document.createElement('canvas');c.width=plano.img.width;c.height=plano.img.height;const x=c.getContext('2d');x.fillStyle='#F4F1EA';x.fillRect(0,0,c.width,c.height);x.globalAlpha=.5;x.drawImage(plano.img,0,0);return c;})());tx.colorSpace=THREE.SRGBColorSpace;matPiso=new THREE.MeshStandardMaterial({map:tx,roughness:.94});}
   const piso=new THREE.Mesh(new THREE.PlaneGeometry(W,L),matPiso);piso.rotation.x=-Math.PI/2;piso.receiveShadow=true;grupo.add(piso);
   if(geo){ // muros y columnas leídos del plano; los de la mitad de adelante van bajos para poder mirar adentro
     const AH=geo.altura||AL, pdg=puerta();
@@ -1299,7 +1391,11 @@ function activar3D(){
   window.addEventListener('pointerup',soltar);window.addEventListener('pointercancel',soltar);
   cont.addEventListener('dblclick',e=>{const it=tocado3(rayo3(e));if(it){sel=it;it.rot=(it.rot+90)%360;cambio();}});
 }
-function encuadrar(){const d=Math.max(room.w,room.l);cam.position.set(d*0.55,d*0.75,d*0.95);ctrl.target.set(0,0.8,0);ctrl.update();}
+function encuadrar(){const d=Math.max(room.w,room.l);
+  if(esLinea()){ // de frente y un poco en diagonal, a la distancia justa para que entre toda la fila
+    const L=largoLinea()||d, v=cam.fov*Math.PI/360, h=Math.atan(Math.tan(v)*(cam.aspect||1));
+    const dist=Math.max(2.5,(L/2+0.9)/Math.tan(h)*0.95, 1.6/Math.tan(v));
+    cam.position.set(dist*0.28,1.5+dist*0.22,dist*0.96);ctrl.target.set(0,0.85,0);ctrl.update();return;}cam.position.set(d*0.55,d*0.75,d*0.95);ctrl.target.set(0,0.8,0);ctrl.update();}
 function cam3(k){const t=ctrl.target,p=cam.position;p.set(t.x+(p.x-t.x)*k,t.y+(p.y-t.y)*k,t.z+(p.z-t.z)*k);ctrl.update();}
 
 $('#v2').onclick=()=>{$('#stage').classList.remove('v3');$('#v2').classList.add('on');$('#v3').classList.remove('on');resize();};
@@ -1331,7 +1427,7 @@ async function fotoRealista(){
     const img=rnd.domElement.toDataURL('image/jpeg',0.88);
     sel=s0;r3size();build3D();
     fotoEstado('Creando tu foto realista… suele tardar menos de un minuto.');
-    const r=await fetch(SERVER+'/tienda/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:img.split(',')[1],negocio})});
+    const r=await fetch(SERVER+'/tienda/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:img.split(',')[1],negocio,escena:esLinea()?'linea':'local'})});
     let res=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(res.error||'No pudimos crear la foto ahora. Intenta en unos minutos.');
     const t0=Date.now();let n=0;
@@ -1350,7 +1446,7 @@ async function fotoRealista(){
     if(res.estado!=='listo'||!res.url)throw new Error(res.error||'No pudimos crear la foto.');
     const im=$('#fotoImg');im.src=res.url;im.hidden=false;
     $('#fotoDl').href=res.url;$('#fotoDl').hidden=false;$('#fotoPedir').hidden=false;$('#fotoNota').hidden=false;
-    fotoEstado('Así se vería tu local con los muebles de VEOYOCA.');
+    fotoEstado(esLinea()?'Así se vería esta línea de muebles de VEOYOCA instalada.':'Así se vería tu local con los muebles de VEOYOCA.');
   }catch(e){fotoEstado(e.message,true);}
   finally{b.disabled=!items.length;}
 }
@@ -1366,10 +1462,11 @@ const qs=new URLSearchParams(location.search);
 if(qs.get('negocio')&&NEGOCIOS[qs.get('negocio')]) negocio=qs.get('negocio');
 const marcar=()=>{document.querySelectorAll('#biz button').forEach(x=>x.classList.toggle('on',x.dataset.b===negocio));
   document.querySelectorAll('#linea button').forEach(x=>x.classList.toggle('on',x.dataset.l===linea));};
-if(prev&&prev.items&&prev.items.length&&!qs.get('negocio')&&NEGOCIOS[prev.negocio]&&prev.items.every(i=>porSku[i.sku])){
+if(prev&&prev.items&&prev.items.length&&!qs.get('negocio')&&NEGOCIOS[prev.negocio]&&prev.items.every(i=>asegurarSku(i.sku))){
   room=prev.room;negocio=prev.negocio;linea=prev.linea||'TB';items=prev.items;geo=prev.geo||null;uid=Math.max(0,...items.map(i=>i.id))+1;
   $('#w').value=room.w;$('#l').value=room.l;$('#dpos').value=room.dpos;$('#dw').value=room.dw;
   marcar();resize();ajustar();cambio(false);
+  if(esLinea())$('#mPlano').innerHTML=msgLinea();
 }else{marcar();resize();leerMedidas();armar();}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
