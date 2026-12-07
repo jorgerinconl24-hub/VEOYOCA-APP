@@ -894,7 +894,7 @@ function lista(){
   const area=room.w*room.l;
   $('#chArea').textContent=esLinea()?`Línea de ${largoLinea().toFixed(2)} m · ${items.length} muebles`:`${room.w.toFixed(1)} × ${room.l.toFixed(1)} m · ${area.toFixed(0)} m² · ${items.length} muebles`;
   const pm=pasilloMinimo(),ch=$('#chPas');
-  if(items.length>1&&pm<Infinity){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
+  if(items.length>1&&pm<Infinity&&!esLinea()){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
   $('#over').innerHTML='';
   $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;$('#bFoto').disabled=!items.length;
 }
@@ -1110,7 +1110,7 @@ $('#mPlano').addEventListener('click',e=>{const b=e.target.closest('[data-alt]')
 /* =====================================================================
    3D — mismo motor paramétrico del planificador
    ===================================================================== */
-let THREE,OrbitControls,rnd,esc,cam,ctrl,grupo;
+let THREE,OrbitControls,rnd,esc,cam,ctrl,grupo,luzSol=null;
 let MAT;
 const enVista3=()=>$('#stage').classList.contains('v3');
 async function cargar3D(){
@@ -1128,7 +1128,10 @@ async function cargar3D(){
   ctrl=new OrbitControls(cam,rnd.domElement);ctrl.enableDamping=true;ctrl.maxPolarAngle=Math.PI/2.05;
   esc.add(new THREE.HemisphereLight(0xffffff,0x9AA5B1,0.7));
   const dl=new THREE.DirectionalLight(0xfff4e2,1.4);dl.position.set(12,24,8);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);
-  const s=dl.shadow.camera;s.left=-40;s.right=40;s.top=40;s.bottom=-40;s.far=100;esc.add(dl);
+  dl.shadow.bias=-0.0004;dl.shadow.normalBias=0.02;dl.shadow.radius=4;
+  const s=dl.shadow.camera;s.left=-40;s.right=40;s.top=40;s.bottom=-40;s.far=100;esc.add(dl);esc.add(dl.target);luzSol=dl;
+  // luz de techo de tienda: relleno suave desde arriba y de frente
+  const rell=new THREE.DirectionalLight(0xffffff,0.55);rell.position.set(-6,10,14);esc.add(rell);
   grupo=new THREE.Group();esc.add(grupo);
   r3size();activar3D();(function loop(){requestAnimationFrame(loop);ctrl.update();rnd.render(esc,cam);})();
   $('#loading').hidden=true;
@@ -1154,6 +1157,34 @@ function texturaPiso(){
   for(let i=0;i<2;i++)for(let j=0;j<2;j++){x.fillStyle=(i+j)%2?'#E8E4DC':'#F1EEE8';x.fillRect(i*128+2,j*128+2,124,124);}
   x.strokeStyle='#D3CEC4';x.lineWidth=3;x.strokeRect(0,0,256,256);x.beginPath();x.moveTo(128,0);x.lineTo(128,256);x.moveTo(0,128);x.lineTo(256,128);x.stroke();
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+/* Empaques: textura en grises que se tiñe con el color de cada producto
+   (franja superior, etiqueta clara con "texto" y base más oscura) */
+function texturaEmpaque(){
+  const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');
+  x.fillStyle='#E6E6E6';x.fillRect(0,0,64,128);
+  x.fillStyle='#FFFFFF';x.fillRect(0,0,64,16);                  // tapa clara
+  x.fillStyle='#F4F4F4';x.fillRect(6,34,52,46);                 // etiqueta
+  x.fillStyle='#FFFFFF';x.fillRect(8,36,48,42);
+  x.fillStyle='#5A5A5A';x.fillRect(12,42,40,7);                 // marca
+  x.fillStyle='#9A9A9A';x.fillRect(12,54,30,3);x.fillRect(12,60,36,3);x.fillRect(12,66,24,3);
+  x.fillStyle='#B8B8B8';x.fillRect(0,100,64,28);                // base
+  x.fillStyle='#8C8C8C';x.fillRect(0,96,64,3);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+function texturaLata(){
+  const c=document.createElement('canvas');c.width=128;c.height=64;const x=c.getContext('2d');
+  x.fillStyle='#EDEDED';x.fillRect(0,0,128,64);
+  x.fillStyle='#C9C9C9';x.fillRect(0,0,128,6);x.fillRect(0,58,128,6);   // aros metálicos
+  x.fillStyle='#FFFFFF';x.fillRect(0,20,128,22);                         // banda de etiqueta
+  x.fillStyle='#6E6E6E';x.fillRect(10,25,40,8);x.fillRect(74,25,40,8);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;return t;
+}
+function texturaConcreto(){
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+  x.fillStyle='#D9D6CF';x.fillRect(0,0,128,128);
+  for(let i=0;i<900;i++){const v=200+Math.floor(Math.random()*30);x.fillStyle=`rgba(${v},${v-2},${v-6},.5)`;x.fillRect(Math.random()*128,Math.random()*128,2,2);}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;
 }
 function materiales3D(){
   const S=(o)=>new THREE.MeshStandardMaterial(o);
@@ -1185,8 +1216,15 @@ function materiales3D(){
   };
   _geoBox=new THREE.BoxGeometry(1,1,1);_geoBox.translate(0,.5,0);
   _geoCil=new THREE.CylinderGeometry(.5,.5,1,10);_geoCil.translate(0,.5,0);
-  _matProd=new THREE.MeshStandardMaterial({roughness:.65,metalness:.05});
-  _matLata=new THREE.MeshStandardMaterial({roughness:.3,metalness:.5});
+  _matProd=new THREE.MeshStandardMaterial({map:texturaEmpaque(),roughness:.55,metalness:.02});
+  _matLata=new THREE.MeshStandardMaterial({map:texturaLata(),roughness:.28,metalness:.45});
+  MAT.columna=S({color:0xffffff,map:texturaConcreto(),roughness:.92});
+  MAT.pared=S({color:0xDDD9D0,roughness:.95});
+  // sombra de contacto bajo cada mueble (oclusión suave en el piso)
+  {const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+   const g=x.createRadialGradient(32,32,4,32,32,32);g.addColorStop(0,'rgba(0,0,0,.55)');g.addColorStop(.55,'rgba(0,0,0,.28)');g.addColorStop(1,'rgba(0,0,0,0)');
+   x.fillStyle=g;x.fillRect(0,0,64,64);const t=new THREE.CanvasTexture(c);
+   MAT.contacto=new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,opacity:.75});}
 }
 /* mercancía: lista de {x,y,z,w,h,d,c,cil} → dos InstancedMesh */
 function mercancia(g,lista){
@@ -1194,7 +1232,7 @@ function mercancia(g,lista){
   [[cajas,_geoBox,_matProd],[cils,_geoCil,_matLata]].forEach(([L,geo,mat])=>{
     if(!L.length)return;const im=new THREE.InstancedMesh(geo,mat,L.length);const m=new THREE.Matrix4(),col=new THREE.Color();
     L.forEach((p,i)=>{m.makeScale(p.w,p.h,p.d);m.setPosition(p.x,p.y,p.z);im.setMatrixAt(i,m);im.setColorAt(i,col.setHex(p.c));});
-    im.castShadow=false;im.receiveShadow=true;g.add(im);});
+    im.castShadow=true;im.receiveShadow=true;g.add(im);});
 }
 /* llena un entrepaño de ancho w, fondo d, a la altura y, centrado en z; hmax = espacio libre */
 function llenar(lista,w,y,z,d,hmax,semilla,botellas=0.25){
@@ -1331,7 +1369,7 @@ function build3D(){
       }
       const w=caja(len,h,m.g,MAT.muro,mx-cx,h/2,my-cy);w.rotation.y=-Math.atan2(by-ay,bx-ax);grupo.add(w);
     });
-    geo.columnas.forEach(c=>grupo.add(caja(c.an,AH,c.fo,MAT.muro,c.x-cx,AH/2,c.y-cy)));
+    if(!esLinea())geo.columnas.forEach(c=>grupo.add(caja(c.an,AH,c.fo,MAT.muro,c.x-cx,AH/2,c.y-cy)));
     // piso con la forma real
     if(geo.perim){grupo.remove(piso);const sh=new THREE.Shape(geo.perim.map(([x,y])=>new THREE.Vector2(x-cx,-(y-cy))));
       let mp=matPiso;if(mp===MAT.piso){mp=MAT.piso.clone();mp.map=MAT.piso.map.clone();mp.map.repeat.set(1/1.2,1/1.2);mp.map.needsUpdate=true;}
@@ -1347,8 +1385,27 @@ function build3D(){
   if(pd.x0>0.01)grupo.add(caja(pd.x0+G,1.0,G,MAT.muro,-cx+(pd.x0-G)/2,0.5,fz));
   if(W-pd.x1>0.01)grupo.add(caja(W-pd.x1+G,1.0,G,MAT.muro,-cx+pd.x1+(W-pd.x1+G)/2,0.5,fz));
   }
+  // sombras más nítidas: la cámara de sombra abarca solo lo que hay
+  if(luzSol){const r=Math.max(W,L)/2+3,sc=luzSol.shadow.camera;sc.left=-r;sc.right=r;sc.top=r;sc.bottom=-r;sc.updateProjectionMatrix();
+    luzSol.position.set(r*0.6,r*1.4+6,r*0.5);luzSol.target.position.set(0,0,0);}
+  esc.fog=null;esc.background=new THREE.Color(0xE9E6DE);
+  if(esLinea()){
+    // Una línea suelta se muestra dentro de una tienda: piso amplio, pared al fondo y niebla suave
+    const ext=Math.max(W,L)+24;
+    const pisoG=MAT.piso.clone();pisoG.map=MAT.piso.map.clone();pisoG.map.repeat.set(ext/1.2,ext/1.2);pisoG.map.needsUpdate=true;pisoG.roughness=.55;
+    const pg=new THREE.Mesh(new THREE.PlaneGeometry(ext,ext),pisoG);pg.rotation.x=-Math.PI/2;pg.position.y=-0.002;pg.receiveShadow=true;grupo.add(pg);
+    const AH=geo.altura||3;
+    // pared del fondo de una sola cara: si se gira la cámara por detrás de la línea, no tapa
+    const pf=new THREE.Mesh(new THREE.PlaneGeometry(ext,AH),MAT.pared);pf.position.set(0,AH/2,-cy-3.2);pf.receiveShadow=true;grupo.add(pf);
+    esc.background=new THREE.Color(0xEDEBE6);esc.fog=new THREE.Fog(0xEDEBE6,14,34);
+    MAT.piso.map.repeat.set(W/1.2,L/1.2);piso.visible=false;
+    geo.columnas.forEach(c=>{const m=caja(c.an,AH,c.fo,MAT.columna,c.x-cx,AH/2,c.y-cy);grupo.add(m);});
+  }
   mallas=[];
-  for(const it of items){const m=mueble(porSku[it.sku]);m.position.set(it.x-cx,0,it.y-cy);m.rotation.y=-it.rot*Math.PI/180;m.userData.it=it;grupo.add(m);mallas.push(m);}
+  for(const it of items){
+    const pc=porSku[it.sku],sh=new THREE.Mesh(new THREE.PlaneGeometry(pc.an+0.35,pc.fo+0.35),MAT.contacto);
+    sh.rotation.x=-Math.PI/2;sh.position.y=0.003;sh.renderOrder=1;sh.raycast=()=>{};   // va con el mueble al moverlo
+    const m=mueble(porSku[it.sku]);m.add(sh);m.position.set(it.x-cx,0,it.y-cy);m.rotation.y=-it.rot*Math.PI/180;m.userData.it=it;grupo.add(m);mallas.push(m);}
   marca3=null;marcar3();
 }
 
@@ -1402,7 +1459,7 @@ function activar3D(){
 function encuadrar(){const d=Math.max(room.w,room.l);
   if(esLinea()){ // de frente y un poco en diagonal, a la distancia justa para que entre toda la fila
     const L=largoLinea()||d, v=cam.fov*Math.PI/360, h=Math.atan(Math.tan(v)*(cam.aspect||1));
-    const dist=Math.max(2.5,(L/2+0.9)/Math.tan(h)*0.95, 1.6/Math.tan(v));
+    const dist=Math.max(2.5,(L/2+0.7)/Math.tan(h)*1.0, 1.6/Math.tan(v));
     cam.position.set(dist*0.28,1.5+dist*0.22,dist*0.96);ctrl.target.set(0,0.85,0);ctrl.update();return;}cam.position.set(d*0.55,d*0.75,d*0.95);ctrl.target.set(0,0.8,0);ctrl.update();}
 function cam3(k){const t=ctrl.target,p=cam.position;p.set(t.x+(p.x-t.x)*k,t.y+(p.y-t.y)*k,t.z+(p.z-t.z)*k);ctrl.update();}
 
