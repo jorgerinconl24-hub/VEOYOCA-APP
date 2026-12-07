@@ -1071,8 +1071,43 @@ function piezaDeMueble(m){
   const alt=CATALOGO.filter(x=>x.fam===c.fam).sort((a,b)=>Math.abs(a.an-an)-Math.abs(b.an-an))[0]||c;
   return {sku:alt.sku,rot};
 }
+/* La IA ubica cada mueble con su centro, y a veces se corre unos centímetros: la fila
+   termina pisando una columna. Aquí se rearma con las COTAS: los módulos de cada fila van
+   seguidos, uno pegado al otro, y si la fila está entre dos columnas queda al ras entre ellas
+   (centrada si sobra un poco de espacio, como en el plano: 6.90 de módulos en 7.00 entre columnas). */
+function encajarFilas(muebles,cols){
+  const filas=[];
+  muebles.forEach(m=>{
+    const v=(m.rot===90||m.rot===270);   // fila vertical en el plano
+    const u=v?m.y:m.x, w=v?m.x:m.y;     // u: a lo largo de la fila; w: atravesado
+    const f=filas.find(f=>f.v===v&&Math.abs(f.w-w)<Math.max(0.25,m.fo/2));
+    if(f){f.ms.push(m);f.w=(f.w*(f.ms.length-1)+w)/f.ms.length;}else filas.push({v,w,ms:[m]});
+  });
+  filas.forEach(f=>{
+    const U=m=>f.v?m.y:m.x, setU=(o,val)=>{if(f.v)o.y=val;else o.x=val;}, setW=(o,val)=>{if(f.v)o.x=val;else o.y=val;};
+    f.ms.sort((a,b)=>U(a)-U(b));
+    const largo=f.ms.reduce((t,m)=>t+m.an,0), fondo=Math.max(...f.ms.map(m=>m.fo));
+    const u0=U(f.ms[0])-f.ms[0].an/2, u1=u0+largo;
+    // columnas en la misma línea de la fila, a cada punta
+    const cu=c=>f.v?c.y:c.x, cw=c=>f.v?c.x:c.y, cl=c=>f.v?(c.fo||0.4):(c.an||0.4);
+    const enLinea=cols.filter(c=>Math.abs(cw(c)-f.w)<fondo/2+0.3);
+    const izq=enLinea.filter(c=>cu(c)<u0+largo/2).sort((a,b)=>cu(b)-cu(a))[0];
+    const der=enLinea.filter(c=>cu(c)>u0+largo/2).sort((a,b)=>cu(a)-cu(b))[0];
+    let ini=u0;
+    if(izq&&der){
+      const a=cu(izq)+cl(izq)/2, b=cu(der)-cl(der)/2, hueco=b-a;
+      if(hueco>=largo-0.01) ini=a+(hueco-largo)/2;          // al ras (o centrada si sobra)
+      else {ini=a;setU(der,a+largo+cl(der)/2);}             // no cabe: la columna va donde termina la fila
+    }else if(izq){ini=Math.max(u0,cu(izq)+cl(izq)/2);}
+    else if(der){const b=cu(der)-cl(der)/2;if(u1>b)ini=b-largo;}
+    let u=ini;
+    f.ms.forEach(m=>{setU(m,u+m.an/2);setW(m,f.w);u+=m.an;});
+    [izq,der].forEach(c=>{if(c)setW(c,f.w);});           // columnas alineadas con la fila
+  });
+}
 function geometriaLinea(j){
-  const M=1.2, muebles=(j.muebles||[]).filter(m=>m.an>0&&m.fo>0), cols=(j.columnas||[]);
+  const M=1.2, muebles=(j.muebles||[]).filter(m=>m.an>0&&m.fo>0).map(m=>({...m})), cols=(j.columnas||[]).map(c=>({...c}));
+  encajarFilas(muebles,cols);
   if(!muebles.length) return {ok:false,error:'No se reconocieron muebles en el plano'};
   const rect=(x,y,w,h)=>({x0:x-w/2,x1:x+w/2,y0:y-h/2,y1:y+h/2});
   const R=muebles.map(m=>(m.rot===90||m.rot===270)?rect(m.x,m.y,m.fo,m.an):rect(m.x,m.y,m.an,m.fo)).concat(cols.map(c=>rect(c.x,c.y,c.an||0.4,c.fo||0.4)));
@@ -1530,6 +1565,11 @@ const marcar=()=>{document.querySelectorAll('#biz button').forEach(x=>x.classLis
 if(prev&&prev.items&&prev.items.length&&!qs.get('negocio')&&NEGOCIOS[prev.negocio]&&prev.items.every(i=>asegurarSku(i.sku))){
   room=prev.room;negocio=prev.negocio;linea=prev.linea||'TB';items=prev.items;geo=prev.geo||null;uid=Math.max(0,...items.map(i=>i.id))+1;
   $('#w').value=room.w;$('#l').value=room.l;$('#dpos').value=room.dpos;$('#dw').value=room.dw;
+  if(esLinea()){ // líneas guardadas antes del ajuste entre columnas: se reacomodan
+    const reac=lst=>{const ms=lst.map(i=>({ref:i,x:i.x,y:i.y,an:porSku[i.sku].an,fo:porSku[i.sku].fo,rot:i.rot%180===90?90:0}));
+      encajarFilas(ms,geo.columnas);ms.forEach(m=>{m.ref.x=+m.x.toFixed(3);m.ref.y=+m.y.toFixed(3);});};
+    try{reac(items);if(geo.lineaItems)reac(geo.lineaItems);}catch(e){console.warn(e);}
+  }
   marcar();resize();ajustar();cambio(false);
   if(esLinea())$('#mPlano').innerHTML=msgLinea();
 }else{marcar();resize();leerMedidas();armar();}
