@@ -788,6 +788,7 @@ function mostrarApp(){
   goTab('home',document.getElementById('nb-home'));
   setTimeout(verificarGoto,500);
   setTimeout(verificarClienteURL,700);
+  setTimeout(verificarVistaURL,800);
   setTimeout(verificarCamposIncompletosAlEntrar, 4000);
   setInterval(verificarCamposIncompletosAlEntrar, 60*60*1000);
 }
@@ -1225,7 +1226,14 @@ function renderCotizar(c){
   if(COTIZAR_MODO==='pedido'){c.innerHTML=toggle+cotUIpresu('pedido');presuInitForm();return;}
   if(COTIZAR_MODO==='lista'){c.innerHTML=toggle+cotUIlista('presu');return;}
   if(COTIZAR_MODO==='listapedido'){c.innerHTML=toggle+cotUIlista('pedido');return;}
-  if(COTIZAR_MODO==='stats'){c.innerHTML=toggle+'<div class="section-pad" style="max-width:760px;margin:0 auto;padding-bottom:0"><div id="consultas-inv-box"></div></div>'+cotUIstats();cargarConsultasInv();return;}
+  if(COTIZAR_MODO==='stats'){
+    var sub='<div class="section-pad" style="max-width:760px;margin:0 auto;padding-bottom:0"><div style="display:flex;gap:8px;margin-bottom:4px">'
+      +'<button class="btn '+(STATS_SUB==='presupuestos'?'btn-primary':'btn-ghost')+' btn-sm" style="flex:1" onclick="statsSetSub(\'presupuestos\')">📄 Presupuestos</button>'
+      +'<button class="btn '+(STATS_SUB!=='presupuestos'?'btn-primary':'btn-ghost')+' btn-sm" style="flex:1" onclick="statsSetSub(\'productos\')">📊 Productos y ventas</button>'
+      +'</div></div>';
+    if(STATS_SUB==='presupuestos'){c.innerHTML=toggle+sub+'<div id="pv-box"></div>';pvRender();return;}
+    c.innerHTML=toggle+sub+'<div class="section-pad" style="max-width:760px;margin:0 auto;padding-bottom:0"><div id="consultas-inv-box"></div></div>'+cotUIstats();cargarConsultasInv();return;
+  }
   if(COTIZAR_MODO==='tasa'){c.innerHTML=toggle+cotUItasa();if(RKV_TASAS)tasaCalc();rkvCargarTasas(function(){tasaCalc();});return;}
   if(COTIZAR_MODO==='precios'){c.innerHTML=toggle+'<div id="precios-cont"></div>';preciosRender();preciosCargarDyn();rkvCargarTasas(function(){preciosRender();});return;}
   c.innerHTML=toggle+cotUIrack();
@@ -1364,7 +1372,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v129 · Pedidos con dos vendedores';
+var APP_VERSION='v130 · Presupuestos por vendedor';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -1909,6 +1917,118 @@ function _statTel(t){return (t||'').toString().replace(/[^0-9]/g,'');}
 function _statCerrado(cl){return est1De(cl)==='CERRADO'||(cl.estado2||'')==='COMPRO';}
 function _statPct(a,b){if(!b)return '0%';return Math.round(a*100/b)+'%';}
 function _statNroP(n){return (n||'').toString().replace(/\D/g,'').replace(/^0+/,'')||'';}
+// ═══════════════════════════════════════════════════════════
+// ESTADÍSTICAS → PRESUPUESTOS DE LOS VENDEDORES
+// Los PDF/fotos que cada vendedor manda por WhatsApp al número del bot quedan
+// en cl.presupuestos (con vendedor, Nº, fecha e ítems leídos por la IA).
+// Aquí se listan por día / semana (domingo a sábado) / mes y por vendedor,
+// para la reunión de seguimiento de los sábados.
+// Enlace directo: .../VEOYOCA-APP/?vista=presupuestos
+// ═══════════════════════════════════════════════════════════
+var STATS_SUB='productos';
+var PV={per:'semana',ref:null,vend:''};
+function statsSetSub(s){STATS_SUB=s;renderCotizar(document.getElementById('content'));}
+function _pvParse(f){var m=String(f||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?new Date(+m[3],+m[2]-1,+m[1]):null;}
+function _pvDia(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+function _pvFmt(d){return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear();}
+var _PV_MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function _pvRango(){
+  var r=_pvDia(PV.ref||new Date()),ini,fin,lab;
+  if(PV.per==='dia'){ini=r;fin=r;lab=(_pvFmt(r)===_pvFmt(new Date())?'Hoy · ':'')+_pvFmt(r);}
+  else if(PV.per==='mes'){ini=new Date(r.getFullYear(),r.getMonth(),1);fin=new Date(r.getFullYear(),r.getMonth()+1,0);lab=_PV_MESES[r.getMonth()]+' '+r.getFullYear();}
+  else{ini=new Date(r.getFullYear(),r.getMonth(),r.getDate()-r.getDay());fin=new Date(ini.getFullYear(),ini.getMonth(),ini.getDate()+6);lab='Semana del '+_pvFmt(ini).slice(0,5)+' al '+_pvFmt(fin);}
+  return {ini:ini,fin:fin,lab:lab};
+}
+function pvPer(p){PV.per=p;PV.ref=new Date();pvRender();}
+function pvMover(n){
+  var r=_pvDia(PV.ref||new Date());
+  if(PV.per==='dia')r.setDate(r.getDate()+n);
+  else if(PV.per==='mes')r=new Date(r.getFullYear(),r.getMonth()+n,1);
+  else r.setDate(r.getDate()+7*n);
+  PV.ref=r;pvRender();
+}
+function pvVend(v){PV.vend=(PV.vend===v?'':v);pvRender();}
+function pvTodos(){
+  var out=[],vistos={};
+  (DB.clientes||[]).forEach(function(cl){
+    (cl.presupuestos||[]).forEach(function(e,i){
+      if(!e||!e.url)return;
+      var d=_pvParse(e.fecha);if(!d)return;
+      var nro=_statNroP(e.numero);
+      var k=nro?('n'+nro):(cl.id+'_'+i);
+      if(vistos[k])return;vistos[k]=true;
+      var tot=0;(e.items||[]).forEach(function(it){tot+=(+it.total||(+it.cant||0)*(+it.precio||0));});
+      out.push({cl:cl,url:e.url,nro:nro,fecha:e.fecha,d:d,ts:e.ts||d.getTime(),hora:e.hora||'',vend:(e.vendedor||cl.vendedor||'Sin vendedor').trim(),total:tot,items:(e.items||[]).length});
+    });
+  });
+  return out;
+}
+function _pvEstado(cl){
+  var e2=(cl.estado2||'').toUpperCase();
+  if(e2==='COMPRO'||est1De(cl)==='CERRADO')return {t:'Compró',c:'var(--success)'};
+  if(e2==='EN NEGOCIACION')return {t:'En negociación',c:'var(--accent)'};
+  if(e2==='NO COMPRO'||est1De(cl)==='NO INTERESADO'||est1De(cl)==='FRIO')return {t:'No compró',c:'var(--danger)'};
+  return {t:'Presupuesto enviado',c:'var(--muted)'};
+}
+function _pvMonto(n){return n>0?'$'+n.toLocaleString('es-VE',{minimumFractionDigits:0,maximumFractionDigits:0}):'';}
+function pvRender(){
+  var box=document.getElementById('pv-box');if(!box)return;
+  var R=_pvRango(),t0=R.ini.getTime(),t1=R.fin.getTime();
+  var enRango=pvTodos().filter(function(p){var t=_pvDia(p.d).getTime();return t>=t0&&t<=t1;});
+  var porV={};enRango.forEach(function(p){if(!porV[p.vend])porV[p.vend]={n:0,m:0,cerr:0};porV[p.vend].n++;porV[p.vend].m+=p.total;if(_pvEstado(p.cl).t==='Compró')porV[p.vend].cerr++;});
+  var vends=Object.keys(porV).sort(function(a,b){return porV[b].n-porV[a].n;});
+  if(PV.vend&&!porV[PV.vend])PV.vend='';
+  var lista=enRango.filter(function(p){return !PV.vend||p.vend===PV.vend;}).sort(function(a,b){return b.ts-a.ts;});
+  var seg=function(p,l){return '<button class="btn '+(PV.per===p?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1" onclick="pvPer(\''+p+'\')">'+l+'</button>';};
+  var h='<div class="section-pad" style="max-width:760px;margin:0 auto">';
+  h+='<div style="display:flex;gap:8px;margin-bottom:10px">'+seg('dia','Día')+seg('semana','Semana')+seg('mes','Mes')+'</div>';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">'
+    +'<button class="btn btn-ghost btn-sm" aria-label="Anterior" onclick="pvMover(-1)">‹</button>'
+    +'<div style="flex:1;text-align:center;font-weight:700;font-size:14px">'+esc(R.lab)+'</div>'
+    +'<button class="btn btn-ghost btn-sm" aria-label="Siguiente" onclick="pvMover(1)">›</button></div>';
+  h+='<div style="display:grid;grid-template-columns:repeat('+Math.min(Math.max(vends.length,1)+1,4)+',1fr);gap:8px;margin-bottom:14px">';
+  h+='<div class="report-card" style="cursor:pointer;'+(PV.vend?'':'outline:2px solid var(--accent)')+'" onclick="PV.vend=\'\';pvRender()"><div class="report-val" style="color:var(--accent)">'+enRango.length+'</div><div class="report-label">Todos</div></div>';
+  vends.forEach(function(v){
+    var o=porV[v];
+    h+='<div class="report-card" style="cursor:pointer;'+(PV.vend===v?'outline:2px solid var(--accent)':'')+'" data-pvv="'+esc(v)+'" onclick="pvVend(this.getAttribute(\'data-pvv\'))"><div class="report-val">'+o.n+'</div><div class="report-label">'+esc(v.split(' ')[0])+'</div>'
+      +(o.m?'<div style="font-size:11px;color:var(--muted);margin-top:2px">'+_pvMonto(o.m)+'</div>':'')
+      +(o.cerr?'<div style="font-size:11px;color:var(--success);margin-top:2px">'+o.cerr+' compró</div>':'')+'</div>';
+  });
+  h+='</div>';
+  if(!lista.length){
+    h+='<div class="empty"><div class="empty-icon">📄</div>No hay presupuestos '+(PV.vend?'de '+esc(PV.vend.split(' ')[0])+' ':'')+'en este período.<div style="font-size:12px;margin-top:6px;color:var(--muted)">Los vendedores los registran mandando el PDF al WhatsApp del bot.</div></div>';
+  }else{
+    var diaAnt='';
+    lista.forEach(function(p){
+      if(p.fecha!==diaAnt){diaAnt=p.fecha;h+='<div class="sec-label" style="margin-top:12px">'+esc(p.fecha)+'</div>';}
+      var est=_pvEstado(p.cl);
+      h+='<div style="background:var(--card,#fff);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:8px">'
+        +'<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">'
+        +'<div style="min-width:0"><div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis">'+esc(p.cl.nombre||'Cliente')+'</div>'
+        +'<div style="font-size:12px;color:var(--muted);margin-top:2px">'+(p.nro?'Nº '+esc(p.nro)+' · ':'')+'🧑‍💼 '+esc(p.vend)+(p.hora?' · '+esc(p.hora):'')+'</div></div>'
+        +'<div style="text-align:right;flex-shrink:0">'+(p.total?'<div style="font-weight:700;font-size:14px">'+_pvMonto(p.total)+'</div>':'')
+        +'<div style="font-size:11px;font-weight:600;color:'+est.c+'">'+est.t+'</div></div></div>'
+        +'<div style="display:flex;gap:8px;margin-top:10px">'
+        +'<a class="btn btn-dark btn-sm" style="flex:1;text-align:center;text-decoration:none" href="'+esc(p.url)+'" target="_blank" rel="noopener">📄 Ver presupuesto</a>'
+        +'<button class="btn btn-ghost btn-sm" style="flex:1" onclick="goTab(\'ventas\',document.getElementById(\'nb-ventas\'));setTimeout(function(){abrirCliente(\''+esc(p.cl.id)+'\',true);},250)">Ficha y seguimiento</button>'
+        +'</div></div>';
+    });
+  }
+  h+='</div>';
+  box.innerHTML=h;
+}
+// ?vista=presupuestos → Cotizador › Estadísticas › Presupuestos (semana actual)
+function verificarVistaURL(){
+  try{
+    var v=new URLSearchParams(location.search).get('vista');
+    if(v!=='presupuestos')return;
+    try{history.replaceState({},'',location.pathname);}catch(e){}
+    if(!SESSION||SESSION.rol!=='admin'){toast('Los presupuestos de los vendedores solo los ven los administradores','err');return;}
+    COTIZAR_MODO='stats';STATS_SUB='presupuestos';PV.per='semana';PV.ref=new Date();PV.vend='';
+    goTab('cotizar',document.getElementById('nb-cotizar'));
+  }catch(e){console.log('verificarVistaURL',e);}
+}
+
 function cotUIstats(){
   var clientes=DB.clientes||[];
   // 1) Cotizaciones unificadas: presupuestador (app/bot) + PDFs que mandan los vendedores (con ítems leídos por IA)
