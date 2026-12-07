@@ -170,6 +170,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
   <div class="vbar">
     <div class="seg" role="group" aria-label="Vista"><button id="v2" class="on">Plano 2D</button><button id="v3">Vista 3D</button></div>
     <span class="sp"></span>
+    <button class="btn sm" id="bFoto" type="button" title="Mira tu local terminado, como una foto real" disabled><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Foto realista</button>
     <button class="btn ghost sm" id="bAdd" type="button">+ Agregar mueble</button>
   </div>
   <div class="stage" id="stage">
@@ -221,6 +222,23 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
   <div style="background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;max-height:75vh;overflow:auto;padding:14px 14px calc(14px + env(safe-area-inset-bottom))">
     <div style="display:flex;align-items:center;margin-bottom:6px"><h3 style="font-family:var(--display);font-size:17px;flex:1">Agregar mueble</h3><button class="btn ghost sm" id="pickX">Cerrar</button></div>
     <div id="pickList"></div>
+  </div>
+</div>
+<!-- Foto realista (Higgsfield, vía /tienda/render del webhook) -->
+<div class="loading" id="foto" hidden style="position:fixed;z-index:55;background:#000a;padding:16px" role="dialog" aria-modal="true" aria-labelledby="fotoTit">
+  <div style="background:#fff;width:100%;max-width:760px;border-radius:18px;overflow:hidden;max-height:92vh;overflow-y:auto">
+    <img id="fotoImg" alt="Foto realista de tu local" hidden style="width:100%;display:block;background:#000">
+    <div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom))">
+      <h3 id="fotoTit" style="font-family:var(--display);font-size:17px;margin-bottom:4px">Tu local terminado</h3>
+      <p id="fotoTxt" style="font-weight:600;color:var(--muted);font-size:14px;line-height:1.45"></p>
+      <p id="fotoNota" hidden style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45">Imagen ilustrativa creada con IA. Los muebles, medidas y precios reales son los de tu presupuesto.</p>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <a class="btn ghost sm" id="fotoDl" hidden target="_blank" rel="noopener">Abrir en grande</a>
+        <button class="btn sm" id="fotoPedir" hidden type="button">Pedir presupuesto</button>
+        <span style="flex:1"></span>
+        <button class="btn ghost sm" id="fotoX" type="button">Cerrar</button>
+      </div>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -840,7 +858,7 @@ function lista(){
   const pm=pasilloMinimo(),ch=$('#chPas');
   if(items.length>1&&pm<Infinity){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
   $('#over').innerHTML='';
-  $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;
+  $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;$('#bFoto').disabled=!items.length;
 }
 const money2=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 function armarPresu(){
@@ -1291,6 +1309,54 @@ $('#v3').onclick=async()=>{
   catch(e){console.error(e);$('#loading').textContent='No se pudo cargar la vista 3D. Revisa tu conexión.';}
 };
 window.addEventListener('resize',()=>{resize();r3size();});
+
+/* =====================================================================
+   FOTO REALISTA: toma la vista 3D tal como el cliente la dejó (mismo ángulo)
+   y la convierte en una foto del local terminado con Higgsfield, a través
+   del webhook (/tienda/render). La API key nunca llega al navegador.
+   El servidor limita cuántas fotos puede pedir cada visitante.
+   ===================================================================== */
+function fotoAbrir(){['#fotoImg','#fotoNota','#fotoDl','#fotoPedir'].forEach(q=>$(q).hidden=true);$('#foto').hidden=false;}
+function fotoEstado(t,err){const e=$('#fotoTxt');e.textContent=t;e.style.color=err?'var(--bad)':'var(--muted)';}
+async function fotoRealista(){
+  if(!items.length){toast('Primero arma tu local');return;}
+  const b=$('#bFoto');b.disabled=true;
+  fotoAbrir();fotoEstado('Preparando la vista 3D…');
+  try{
+    if(!enVista3())await $('#v3').onclick();
+    await cargar3D();
+    const s0=sel;sel=null;build3D();
+    const w=1600,h=1000;rnd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+    for(let i=0;i<3;i++){ctrl.update();rnd.render(esc,cam);}
+    const img=rnd.domElement.toDataURL('image/jpeg',0.88);
+    sel=s0;r3size();build3D();
+    fotoEstado('Creando tu foto realista… suele tardar menos de un minuto.');
+    const r=await fetch(SERVER+'/tienda/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:img.split(',')[1],negocio})});
+    let res=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(res.error||'No pudimos crear la foto ahora. Intenta en unos minutos.');
+    const t0=Date.now();let n=0;
+    while(res.estado==='procesando'){
+      if(Date.now()-t0>4*60000)throw new Error('Está tardando más de lo normal. Intenta de nuevo en unos minutos.');
+      await new Promise(z=>setTimeout(z,n++<3?3000:5000));
+      try{
+        const q=await fetch(SERVER+'/tienda/render/'+encodeURIComponent(res.id));
+        const j=await q.json().catch(()=>null);
+        if(q.status===404)throw new Error((j&&j.error)||'No encontramos la foto.');
+        if(q.ok&&j)res=j;
+      }catch(e){if(/encontramos/.test(e.message))throw e;}
+      if($('#foto').hidden)return; // el cliente cerró la ventana
+      fotoEstado('Creando tu foto realista… '+Math.round((Date.now()-t0)/1000)+' s');
+    }
+    if(res.estado!=='listo'||!res.url)throw new Error(res.error||'No pudimos crear la foto.');
+    const im=$('#fotoImg');im.src=res.url;im.hidden=false;
+    $('#fotoDl').href=res.url;$('#fotoDl').hidden=false;$('#fotoPedir').hidden=false;$('#fotoNota').hidden=false;
+    fotoEstado('Así se vería tu local con los muebles de VEOYOCA.');
+  }catch(e){fotoEstado(e.message,true);}
+  finally{b.disabled=!items.length;}
+}
+$('#bFoto').onclick=fotoRealista;
+$('#fotoX').onclick=()=>{$('#foto').hidden=true;};
+$('#fotoPedir').onclick=()=>{$('#foto').hidden=true;$('#bPedir').click();};
 
 /* =====================================================================
    ARRANQUE: recupera el último local o arma uno de ejemplo

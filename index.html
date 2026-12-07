@@ -1372,7 +1372,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v131 · Render realista con Higgsfield';
+var APP_VERSION='v132 · Foto realista en Arma tu negocio';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -4718,7 +4718,6 @@ function clienteCardHTML(cl){
   h+='<select class="btn btn-ghost btn-sm" style="padding:4px 6px" onchange="marcarResultado(\''+cl.id+'\',this.value)"><option value="">Resultado \u25BE</option>'+RESULTADO_MENU.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('')+'</select>';
   h+='<button class="btn btn-ghost btn-sm" onclick="abrirCliente(\''+cl.id+'\',true)">+ Seguimiento</button>';
   h+='<button class="btn btn-ghost btn-sm" onclick="abrirCliente(\''+cl.id+'\')">Editar</button>';
-  h+='<a class="btn btn-ghost btn-sm" style="text-decoration:none" target="_blank" rel="noopener" title="Plano 3D, render realista y video del local" href="planificador.html?cliente='+encodeURIComponent(cl.id)+'&nombre='+encodeURIComponent(cl.nombre||'')+'">📐 Plano 3D</a>';
   h+='</div></div>';
   return h;
 }
