@@ -1075,7 +1075,7 @@ function piezaDeMueble(m){
    termina pisando una columna. Aquí se rearma con las COTAS: los módulos de cada fila van
    seguidos, uno pegado al otro, y si la fila está entre dos columnas queda al ras entre ellas
    (centrada si sobra un poco de espacio, como en el plano: 6.90 de módulos en 7.00 entre columnas). */
-function encajarFilas(muebles,cols){
+function encajarFilas(muebles,cols,info={}){
   const filas=[];
   muebles.forEach(m=>{
     const v=(m.rot===90||m.rot===270);   // fila vertical en el plano
@@ -1091,8 +1091,17 @@ function encajarFilas(muebles,cols){
     // columnas en la misma línea de la fila, a cada punta
     const cu=c=>f.v?c.y:c.x, cw=c=>f.v?c.x:c.y, cl=c=>f.v?(c.fo||0.4):(c.an||0.4);
     const enLinea=cols.filter(c=>Math.abs(cw(c)-f.w)<fondo/2+0.3);
-    const izq=enLinea.filter(c=>cu(c)<u0+largo/2).sort((a,b)=>cu(b)-cu(a))[0];
-    const der=enLinea.filter(c=>cu(c)>u0+largo/2).sort((a,b)=>cu(a)-cu(b))[0];
+    let izq=enLinea.filter(c=>cu(c)<u0+largo/2).sort((a,b)=>cu(b)-cu(a))[0];
+    let der=enLinea.filter(c=>cu(c)>u0+largo/2).sort((a,b)=>cu(a)-cu(b))[0];
+    // El plano tiene columna en las DOS puntas pero la IA devolvió solo una (o ninguna): se completa.
+    // La separación entre columnas sale de la cota total del plano (7.00) o, si no hay, módulos + 5 cm por lado.
+    if(filas.length===1&&info.columnasEnPuntas===2&&!(izq&&der)){
+      const ct=+info.cotaTotal, gap=ct&&ct>=largo-0.01&&ct<=largo+0.6?ct:largo+0.10;
+      const nueva=(ref,cuVal)=>{const an=ref?(ref.an||0.4):0.4,fo=ref?(ref.fo||0.4):0.4,c={an,fo};if(f.v){c.y=cuVal;c.x=f.w;}else{c.x=cuVal;c.y=f.w;}cols.push(c);return c;};
+      if(izq&&!der){const a=cu(izq)+cl(izq)/2;der=nueva(izq,a+gap+cl(izq)/2);}
+      else if(der&&!izq){const b=cu(der)-cl(der)/2;izq=nueva(der,b-gap-cl(der)/2);}
+      else{const a=u0+largo/2-gap/2;izq=nueva(null,a-0.2);der=nueva(null,a+gap+0.2);}
+    }
     let ini=u0;
     if(izq&&der){
       const a=cu(izq)+cl(izq)/2, b=cu(der)-cl(der)/2, hueco=b-a;
@@ -1107,7 +1116,7 @@ function encajarFilas(muebles,cols){
 }
 function geometriaLinea(j){
   const M=1.2, muebles=(j.muebles||[]).filter(m=>m.an>0&&m.fo>0).map(m=>({...m})), cols=(j.columnas||[]).map(c=>({...c}));
-  encajarFilas(muebles,cols);
+  encajarFilas(muebles,cols,{columnasEnPuntas:j.columnasEnPuntas,cotaTotal:j.cotaTotal});
   if(!muebles.length) return {ok:false,error:'No se reconocieron muebles en el plano'};
   const rect=(x,y,w,h)=>({x0:x-w/2,x1:x+w/2,y0:y-h/2,y1:y+h/2});
   const R=muebles.map(m=>(m.rot===90||m.rot===270)?rect(m.x,m.y,m.fo,m.an):rect(m.x,m.y,m.an,m.fo)).concat(cols.map(c=>rect(c.x,c.y,c.an||0.4,c.fo||0.4)));
