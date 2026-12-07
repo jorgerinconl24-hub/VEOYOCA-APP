@@ -273,10 +273,16 @@ const FAMILIAS = {
   estante:{nom:'Estantes',color:'#5B6B7A'}
 };
 const CATALOGO = [
+  {sku:'PC-120',fam:'piramide',nom:'Pirámide central 1.20',   an:1.20,fo:0.77,al:1.20,ent:3,tipo:'gondola_c',rol:'centro', k:'{L} PIRAMIDE CENTRAL 1.40*1.20*0.35',aprox:true,factor:1.20/1.40,precioEst:true},
+  {sku:'PC-140',fam:'piramide',nom:'Pirámide central 1.40',   an:1.20,fo:0.77,al:1.40,ent:4,tipo:'gondola_c',rol:'centro', k:'{L} PIRAMIDE CENTRAL 1.40*1.20*0.35'},
   {sku:'PC-170',fam:'piramide',nom:'Pirámide central 1.70',   an:1.20,fo:0.77,al:1.70,ent:5,tipo:'gondola_c',rol:'centro', k:'{L} PIRAMIDE CENTRAL 1.70*1.20*0.35'},
   {sku:'PC-200',fam:'piramide',nom:'Pirámide central 2.00',   an:1.20,fo:0.77,al:2.00,ent:6,tipo:'gondola_c',rol:'centro', k:'{L} PIRAMIDE CENTRAL 2.00*1.20*0.35'},
+  {sku:'PK-120',fam:'piramide',nom:'Pirámide cabezal 1.20',   an:0.77,fo:0.40,al:1.20,ent:3,tipo:'gondola_p',rol:'cabezal',k:'{L} PIRAMIDE CABEZAL 1.40*0.77*0.35',aprox:true,factor:1.20/1.40,precioEst:true},
+  {sku:'PK-140',fam:'piramide',nom:'Pirámide cabezal 1.40',   an:0.77,fo:0.40,al:1.40,ent:4,tipo:'gondola_p',rol:'cabezal',k:'{L} PIRAMIDE CABEZAL 1.40*0.77*0.35'},
   {sku:'PK-170',fam:'piramide',nom:'Pirámide cabezal 1.70',   an:0.77,fo:0.40,al:1.70,ent:5,tipo:'gondola_p',rol:'cabezal',k:'{L} PIRAMIDE CABEZAL 1.70*0.77*0.35'},
   {sku:'PK-200',fam:'piramide',nom:'Pirámide cabezal 2.00',   an:0.77,fo:0.40,al:2.00,ent:6,tipo:'gondola_p',rol:'cabezal',k:'{L} PIRAMIDE CABEZAL 2.00*0.77*0.35'},
+  {sku:'PP-120',fam:'piramide',nom:'Pirámide de pared 1.20',  an:1.20,fo:0.40,al:1.20,ent:3,tipo:'gondola_p',rol:'pared',  k:'{L} PIRAMIDE PARED 1.40*1.20*0.35',aprox:true,factor:1.20/1.40,precioEst:true},
+  {sku:'PP-140',fam:'piramide',nom:'Pirámide de pared 1.40',  an:1.20,fo:0.40,al:1.40,ent:4,tipo:'gondola_p',rol:'pared',  k:'{L} PIRAMIDE PARED 1.40*1.20*0.35'},
   {sku:'PP-170',fam:'piramide',nom:'Pirámide de pared 1.70',  an:1.20,fo:0.40,al:1.70,ent:5,tipo:'gondola_p',rol:'pared',  k:'{L} PIRAMIDE PARED 1.70*1.20*0.35'},
   {sku:'PP-200',fam:'piramide',nom:'Pirámide de pared 2.00',  an:1.20,fo:0.40,al:2.00,ent:6,tipo:'gondola_p',rol:'pared',  k:'{L} PIRAMIDE PARED 2.00*1.20*0.35 (6'},
   {sku:'FD-200',fam:'farmacia',nom:'Estante de farmacia doble',  an:1.20,fo:0.50,al:2.00,ent:6,tipo:'gondola_c',rol:'centro', k:'ESTANTE DE FARMACIA DOBLE DE 2,00X1,20X0,50'},
@@ -303,7 +309,7 @@ function asegurarSku(sku){
   if(porSku[sku])return porSku[sku];
   const m=/^(.+)@(\d+(?:\.\d+)?)$/.exec(String(sku||''));if(!m||!porSku[m[1]])return null;
   const b=porSku[m[1]],an=+m[2];
-  return porSku[sku]={...b,sku,an,nom:`${b.nom} · ${an.toFixed(2)} m (medida especial)`,aprox:true,factor:an/b.an};
+  return porSku[sku]={...b,sku,an,nom:`${b.nom} · ${an.toFixed(2)} m (medida especial)`,aprox:true,precioEst:true,factor:(b.factor||1)*an/b.an};
 }
 
 /* Precios desde la lista */
@@ -877,7 +883,7 @@ function lista(){
   const pr=presupuesto(linea), ot=presupuesto(linea==='TB'?'TC':'TB');
   const tieneP=items.some(i=>porSku[i.sku].fam==='piramide');
   $('#lista').innerHTML=pr.lineas.filter(l=>!l.complemento).map(l=>{const c=porSku[l.sku];
-    return `<div class="li"><i style="background:${FAMILIAS[c.fam].color}"></i><span>${l.producto}<small>${c.an.toFixed(2)}×${c.fo.toFixed(2)} m${c.aprox?' *':''} · ${money2(l.precio)} c/u</small></span><span class="q num">× ${l.cant}</span><span class="p num">${money2(l.subtotal)}</span></div>`}).join('')
+    return `<div class="li"><i style="background:${FAMILIAS[c.fam].color}"></i><span>${l.producto}<small>${c.an.toFixed(2)}×${c.fo.toFixed(2)} m${c.aprox?' *':''} · ${money2(l.precio)} c/u${c.precioEst?' (precio estimado)':''}</small></span><span class="q num">× ${l.cant}</span><span class="p num">${money2(l.subtotal)}</span></div>`}).join('')
     +(pr.lineas.some(l=>l.complemento)?`<div class="li" style="grid-template-columns:1fr"><b style="font-size:12px;color:var(--muted)">COMPLEMENTOS SUGERIDOS</b></div>`+pr.lineas.filter(l=>l.complemento).map(l=>
       `<div class="li ext"><i style="background:#9AA5B8"></i><span>${l.producto}<small>${money2(l.precio)} c/u</small></span><span class="q num">× ${l.cant}</span><span class="p num">${money2(l.subtotal)}</span></div>`).join(''):'')
     ||`<div class="li" style="grid-template-columns:1fr"><span class="hint">Todavía no hay muebles. Completa los 3 pasos y toca “Armar mi local”.</span></div>`;
@@ -1082,17 +1088,19 @@ function geometriaLinea(j){
     geo:{perim:null,muros:[],columnas,altura:j.altura||3,linea:true,lineaItems:items}};
 }
 // Altura de las pirámides de la línea (el plano en planta no la dice)
-function alturaLinea(){const p=items.find(i=>porSku[i.sku].fam==='piramide');return p&&/-200/.test(p.sku)?'200':'170';}
+const ALTURAS=['120','140','170','200'];
+function alturaLinea(){const p=items.find(i=>porSku[i.sku].fam==='piramide');const m=p&&/-(120|140|170|200)/.exec(p.sku);return m?m[1]:'170';}
 function cambiarAltura(h){
-  const cambia=lst=>lst.forEach(i=>{if(porSku[i.sku].fam!=='piramide')return;const n=i.sku.replace(/-(170|200)/,'-'+h);if(asegurarSku(n))i.sku=n;});
+  const cambia=lst=>lst.forEach(i=>{if(porSku[i.sku].fam!=='piramide')return;const n=i.sku.replace(/-(120|140|170|200)/,'-'+h);if(asegurarSku(n))i.sku=n;});
   cambia(items);if(geo&&geo.lineaItems)cambia(geo.lineaItems);
-  document.querySelectorAll('#mPlano [data-alt]').forEach(b=>b.classList.toggle('on',b.dataset.alt===h));
   cambio();
+  $('#mPlano').innerHTML=msgLinea();
 }
 function msgLinea(r){
-  const n=items.length,esp=items.filter(i=>porSku[i.sku].factor).length,alt=alturaLinea();
+  const n=items.length,esp=items.filter(i=>/@/.test(i.sku)).length,alt=alturaLinea();
   return `<div class="msg ok">Línea de muebles leída: ${n} mueble${n>1?'s':''}, ${largoLinea().toFixed(2)} m de largo${geo.columnas.length?` · ${geo.columnas.length} columna${geo.columnas.length>1?'s':''}`:''}. Revisa que coincida con las cotas del plano.</div>`
-    +`<div class="msg info" style="margin-top:6px">Altura de las pirámides: <span class="seg" style="display:inline-flex;vertical-align:middle;margin-left:4px"><button type="button" data-alt="170" class="${alt==='170'?'on':''}">1.70 m</button><button type="button" data-alt="200" class="${alt==='200'?'on':''}">2.00 m</button></span></div>`
+    +`<div class="msg info" style="margin-top:6px">Altura de las pirámides: <span class="seg" style="display:inline-flex;vertical-align:middle;margin-left:4px">${ALTURAS.map(h=>`<button type="button" data-alt="${h}" class="${alt===h?'on':''}">${(h/100).toFixed(2)} m</button>`).join('')}</span></div>`
+    +(alt==='120'?`<div class="msg info" style="margin-top:6px">La pirámide de 1.20 m no está en la lista de precios: su precio es estimado y lo confirma un asesor.</div>`:'')
     +(esp?`<div class="msg info" style="margin-top:6px">${esp} pieza${esp>1?'s':''} con medida especial (fuera de catálogo): su precio es estimado y lo confirma un asesor.</div>`:'')
     +(r&&r.omitidos?`<div class="msg info" style="margin-top:6px">${r.omitidos} mueble${r.omitidos>1?'s':''} del plano no está${r.omitidos>1?'n':''} en el catálogo: agrégalo${r.omitidos>1?'s':''} con “+ Agregar mueble”.</div>`:'')
     +(r&&r.notas?`<div class="msg info" style="margin-top:6px">La IA asumió: ${r.notas.replace(/</g,'&lt;')}</div>`:'');
