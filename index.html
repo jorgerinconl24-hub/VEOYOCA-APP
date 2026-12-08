@@ -1372,7 +1372,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v137 · Filtro con saldo por cobrar';
+var APP_VERSION='v138 · Entregados y cobrados + búsqueda muestra entregados';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2676,7 +2676,7 @@ function _renderHomeBase(c){
   var op=(DB.ordenesPendientes||[]);
   var opSinPed=op.filter(function(x){return !((x.numeroPedido||'').toString().trim());}).length;
   var bannerOP=op.length?'<div onclick="abrirOrdenesPendientes()" style="background:#7c3aed;color:#fff;padding:10px 14px;font-size:13px;font-weight:600;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>\u23F3 '+op.length+' orden'+(op.length>1?'es':'')+' a la espera de pedido'+(opSinPed?' \u00B7 '+opSinPed+' sin # de pedido':'')+'</span><span style="font-size:11px;opacity:.85;white-space:nowrap">Toca para ver \u2192</span></div>':'';
-  c.innerHTML=statsBar+bannerOP+bannerSF+'<div class="prog-wrap"><div class="prog-bar"><div class="prog-fill" style="width:'+pct+'%"></div></div><div class="prog-label">'+ent+' de '+total+' entregados ('+pct+'%)</div></div><div class="toolbar"><input type="text" id="h-buscar" placeholder="Buscar cliente, número o producto (ej: pirámide pared 2 mts)" oninput="filtrarHome()"><select id="h-est" onchange="filtrarHome()"><option value="">Todos</option><option value="vencido">Vencidos</option><option value="urgente">Urgentes</option><option value="sf">Sin fecha</option><option value="ok">Con tiempo</option><option value="LISTO">Listos</option><option value="LISTO_ALM">\uD83D\uDCE6 Listos en almac\u00E9n</option><option value="ORDENES">Con \u00F3rdenes pendientes</option><option value="SINFECHA">\u00D3rdenes sin fecha estimada</option>'+((SESSION&&SESSION.rol==='admin')?'<option value="PAGADOS">\uD83D\uDCB5 Pagados, pendientes por entregar</option><option value="SALDO">\uD83D\uDCB0 Con saldo pendiente por cobrar</option><option value="POR_COBRAR">\uD83D\uDCE5 Entregados, pendientes por cobrar</option><option value="CTL_PEND">\uD83D\uDD34 Pendientes (marcados y sin marcar)</option><option value="CTL_CERR">\uD83D\uDFE2 Cerrados</option>':'')+'<option value="NOTA">\uD83D\uDCDD Con nota / observaci\u00F3n</option><option value="ENTREGADOS">\u2705 Historial de entregados</option></select>'+selCiudadHTML()+selOrdenHTML()+'<button class="btn btn-dark btn-sm" onclick="generarReporte()" style="align-self:center">\uD83D\uDCC4 Generar Reporte</button></div><div class="section-pad" id="home-lista"></div>';
+  c.innerHTML=statsBar+bannerOP+bannerSF+'<div class="prog-wrap"><div class="prog-bar"><div class="prog-fill" style="width:'+pct+'%"></div></div><div class="prog-label">'+ent+' de '+total+' entregados ('+pct+'%)</div></div><div class="toolbar"><input type="text" id="h-buscar" placeholder="Buscar cliente, número o producto (ej: pirámide pared 2 mts)" oninput="filtrarHome()"><select id="h-est" onchange="filtrarHome()"><option value="">Todos</option><option value="vencido">Vencidos</option><option value="urgente">Urgentes</option><option value="sf">Sin fecha</option><option value="ok">Con tiempo</option><option value="LISTO">Listos</option><option value="LISTO_ALM">\uD83D\uDCE6 Listos en almac\u00E9n</option><option value="ORDENES">Con \u00F3rdenes pendientes</option><option value="SINFECHA">\u00D3rdenes sin fecha estimada</option>'+((SESSION&&SESSION.rol==='admin')?'<option value="PAGADOS">\uD83D\uDCB5 Pagados, pendientes por entregar</option><option value="SALDO">\uD83D\uDCB0 Con saldo pendiente por cobrar</option><option value="POR_COBRAR">\uD83D\uDCE5 Entregados, pendientes por cobrar</option><option value="COBRADOS">\u2705 Entregados y cobrados</option><option value="CTL_PEND">\uD83D\uDD34 Pendientes (marcados y sin marcar)</option><option value="CTL_CERR">\uD83D\uDFE2 Cerrados</option>':'')+'<option value="NOTA">\uD83D\uDCDD Con nota / observaci\u00F3n</option><option value="ENTREGADOS">\u2705 Historial de entregados</option></select>'+selCiudadHTML()+selOrdenHTML()+'<button class="btn btn-dark btn-sm" onclick="generarReporte()" style="align-self:center">\uD83D\uDCC4 Generar Reporte</button></div><div class="section-pad" id="home-lista"></div>';
   filtrarHome();
 }
 function aplicarFiltro(valor){
@@ -2905,7 +2905,21 @@ function compararEdad(a,b){var x=pedidoEdad(a),y=pedidoEdad(b);return (y.t-x.t)|
 var BUSQ_ACTUAL='';
 function filtrarHome(){
   BUSQ_ACTUAL=(document.getElementById('h-buscar')||{value:''}).value.trim();
-  try{_filtrarHome();}finally{BUSQ_ACTUAL='';}
+  try{_filtrarHome();agregarEntregadosABusqueda();}finally{BUSQ_ACTUAL='';}
+}
+// Al buscar en "Todos", también se muestran los pedidos ENTREGADOS o ANULADOS que
+// coinciden (antes no salían y parecía que el pedido no existía).
+function agregarEntregadosABusqueda(){
+  var fe=(document.getElementById('h-est')||{value:''}).value;if(fe)return;
+  var b=(document.getElementById('h-buscar')||{value:''}).value.toLowerCase().trim();if(!b)return;
+  var el=document.getElementById('home-lista');if(!el)return;
+  var extra=DB.pedidos.filter(function(p){if(p.estatus!=='ENTREGADO'&&p.estatus!=='ANULADO')return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;return pedidoCoincideBusqueda(p,b);});
+  if(!extra.length)return;
+  extra.sort(compararEdad);
+  var h='<div class="sec-label" style="margin-top:14px">Entregados / anulados que coinciden ('+extra.length+')</div>';
+  extra.slice(0,30).forEach(function(p){h+=cardHTML(p,false);});
+  if(extra.length>30)h+='<div style="font-size:12px;color:var(--muted);margin:6px 2px">…y '+(extra.length-30)+' m\u00E1s. Afina la b\u00FAsqueda.</div>';
+  if(el.querySelector('.empty'))el.innerHTML=h;else el.insertAdjacentHTML('beforeend',h);
 }
 // Pedido cobrado por completo (Finanzas → cuenta por cobrar saldada) que aún
 // no se ha entregado ni está anulado. Solo lo usa el filtro del administrador.
@@ -2949,6 +2963,26 @@ function aplicarFiltroSaldo(){
   var h='<div style="font-size:13px;font-weight:700;margin-bottom:8px">\uD83D\uDCB0 Total por cobrar: $'+fmtMoney(tot(lista))+' ('+lista.length+' pedidos)</div>';
   if(pend.length){h+='<div class="sec-label">Por entregar con saldo ('+pend.length+') \u00B7 falta $'+fmtMoney(tot(pend))+'</div>';pend.forEach(function(p){h+=cardHTML(p,false);});}
   if(ent.length){h+='<div class="sec-label" style="margin-top:14px">Entregados con saldo ('+ent.length+') \u00B7 falta $'+fmtMoney(tot(ent))+'</div>';ent.forEach(function(p){h+=cardHTML(p,false);});}
+  el.innerHTML=h;
+}
+// Filtro del administrador: pedidos ENTREGADOS cuya cuenta en Finanzas ya está saldada.
+function aplicarFiltroCobrados(){
+  var el=document.getElementById('home-lista');if(!el)return;
+  if(!(SESSION&&SESSION.rol==='admin')){el.innerHTML='';return;}
+  var b=(document.getElementById('h-buscar')||{value:''}).value.toLowerCase();
+  var lista=DB.pedidos.filter(function(p){
+    if(p.estatus!=='ENTREGADO'||p.anulado)return false;
+    if(!(parseFloat(p.monto||0)>0))return false;
+    var cr=(typeof cobrarDePedido==='function')?cobrarDePedido(p.numero):null;
+    if(!cr||!finPagado(cr))return false;
+    if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;
+    return pedidoCoincideBusqueda(p,b);
+  });
+  if(!lista.length){el.innerHTML='<div class="empty"><div class="empty-icon">\uD83D\uDCB5</div>No hay pedidos entregados y cobrados</div>';return;}
+  lista.sort(compararEdad);if(HOME_ORDEN==='VIEJOS')lista.reverse();
+  var tot=lista.reduce(function(s,p){return s+(parseFloat(p.monto)||0);},0);
+  var h='<div class="sec-label">Entregados y cobrados ('+lista.length+') \u00B7 $'+fmtMoney(tot)+'</div>';
+  lista.forEach(function(p){h+=cardHTML(p,false);});
   el.innerHTML=h;
 }
 function aplicarFiltroPorCobrar(){
@@ -3011,6 +3045,7 @@ function _filtrarHome(){
   if(fe==='ENTREGADOS'){aplicarFiltroEntregados();return;}
   if(fe==='POR_COBRAR'){aplicarFiltroPorCobrar();return;}
   if(fe==='SALDO'){aplicarFiltroSaldo();return;}
+  if(fe==='COBRADOS'){aplicarFiltroCobrados();return;}
   if(fe==='NOTA'){aplicarFiltroConNota();return;}
   if(fe==='CTL_PEND'||fe==='CTL_CERR'||fe==='CTL_SIN'){aplicarFiltroControl(fe);return;}
   var lista=DB.pedidos.filter(function(p){if(p.estatus==='ENTREGADO')return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;var mb=pedidoCoincideBusqueda(p,b);var mfe=!fe||clasif(p)===fe||(fe==='LISTO'&&pedidoListo(p))||(fe==='LISTO_ALM'&&p.estatus==='LISTO_ALMACEN')||(fe==='ORDENES'&&(function(){var r=resumenOrdenes(p);return r.total>0&&r.listas<r.total;})())||(fe==='SINFECHA'&&getOrdenes(p).some(function(o){return !ordenRecibida(o)&&!o.fechaEstimadaEntrega;}))||(fe==='PAGADOS'&&pedidoPagadoPorEntregar(p));return mb&&mfe;});
