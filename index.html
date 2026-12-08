@@ -1372,7 +1372,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v134 · Filtro Pendientes (con y sin marca) / Cerrados';
+var APP_VERSION='v135 · Pedidos nuevos marcados PENDIENTE';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2966,7 +2966,7 @@ function aplicarFiltroControl(fe){
   if(!(SESSION&&SESSION.rol==='admin')){el.innerHTML='';return;}
   var b=(document.getElementById('h-buscar')||{value:''}).value.toLowerCase();
   var quiere=fe==='CTL_PEND'?'PENDIENTE':(fe==='CTL_CERR'?'CERRADO':'');
-  var lista=DB.pedidos.filter(function(p){if(p.estatus==='ANULADO'||p.anulado)return false;var c=(p.control==='PENDIENTE'||p.control==='CERRADO')?p.control:'';if(quiere==='PENDIENTE'?c==='CERRADO':c!==quiere)return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;return pedidoCoincideBusqueda(p,b);});
+  var lista=DB.pedidos.filter(function(p){if(p.estatus==='ANULADO'||p.anulado)return false;if(controlDe(p)!==quiere)return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;return pedidoCoincideBusqueda(p,b);});
   var titulo=fe==='CTL_PEND'?'Pendientes':(fe==='CTL_CERR'?'Cerrados':'Sin marcar');
   if(!lista.length){el.innerHTML='<div class="empty"><div class="empty-icon">\u2705</div>No hay pedidos: '+titulo+'</div>';return;}
   var pend=lista.filter(function(p){return p.estatus!=='ENTREGADO';}),ent=lista.filter(function(p){return p.estatus==='ENTREGADO';});
@@ -3329,19 +3329,21 @@ async function peVersionAnterior(){
 // p.control = 'PENDIENTE' | 'CERRADO' | (vacío = sin marca). Es una marca de
 // revisión aparte del estatus; se ve como borde de color y etiqueta en la ficha.
 // Solo un administrador la cambia, tocando la etiqueta.
-function controlClase(p){return p.control==='CERRADO'?' ctl-b-cerr':(p.control==='PENDIENTE'?' ctl-b-pend':'');}
+// Todo pedido sin marca cuenta como PENDIENTE (los que entran por el bot o
+// los viejos también); solo deja de serlo cuando un admin lo marca CERRADO.
+function controlDe(p){return p.control==='CERRADO'?'CERRADO':'PENDIENTE';}
+function controlClase(p){return controlDe(p)==='CERRADO'?' ctl-b-cerr':' ctl-b-pend';}
 function controlPillHTML(p){
-  var c=p.control,adm=!!(SESSION&&SESSION.rol==='admin');
+  var c=controlDe(p),adm=!!(SESSION&&SESSION.rol==='admin');
   var clic=adm?' onclick="event.stopPropagation();controlAlternar(\''+esc(p.id)+'\')" title="Tocar para cambiar entre Pendiente y Cerrado" style="cursor:pointer"':'';
   if(c==='CERRADO')return '<span class="ctl-pill ctl-cerr"'+clic+'>CERRADO</span>';
-  if(c==='PENDIENTE')return '<span class="ctl-pill ctl-pend"'+clic+'>PENDIENTE</span>';
-  return adm?'<span class="ctl-pill ctl-none"'+clic+'>marcar</span>':'';
+  return '<span class="ctl-pill ctl-pend"'+clic+'>PENDIENTE</span>';
 }
 async function controlAlternar(pid){
   if(!(SESSION&&SESSION.rol==='admin'))return;
   var p=DB.pedidos.find(function(x){return x.id===pid;});if(!p)return;
-  var antes=p.control||'sin marca';
-  p.control=(p.control==='PENDIENTE')?'CERRADO':'PENDIENTE';
+  var antes=controlDe(p);
+  p.control=(antes==='CERRADO')?'PENDIENTE':'CERRADO';
   registrarBitacora(p.id,'Marca de control: '+antes+' → '+p.control+' por '+(SESSION.nombre||''));
   var card=document.getElementById('card-'+pid);
   if(card)card.outerHTML=cardHTML(p,!!document.getElementById('nota-'+pid));
@@ -3545,6 +3547,7 @@ async function crearPedido(){
   if(_monto>0)p.monto=_monto;
   if(_tot>0)p.totalOperacion=_tot;
   if(_monto>0&&_tot>_monto)p.iva=Math.round((_tot-_monto)*100)/100;
+  if(!p.control)p.control='PENDIENTE';
   DB.pedidos.push(p);registrarBitacora(p.id,'CREADO por '+SESSION.nombre+(p.ordenes.length?' con 1 orden ('+tipoLabel(tipoIni)+' '+provIni+')':''));
   if(_monto>0)cobrarDesdePedido(p);
   await guardarDB();
