@@ -3691,7 +3691,7 @@ function renderOrdenesBody(){
   }
   os.forEach(function(o,i){
     var recib=ordenRecibida(o),retra=ordenRetrasada(o),lista=ordenListaPlanta(o);
-    var badge=o.estado==='ENTREGADA'?'<span class="badge b-success">Entregada</span>':recib?'<span class="badge b-success">'+ordenLlegadaLabel(o)+' '+((o.estado==='RECIBIDA'?o.fechaRecepcion:o.fechaListo)||'')+'</span>':o.estado==='CARGADA'?'<span class="badge b-info">Orden cargada</span>':lista?'<span class="badge b-info">Lista en planta</span>':retra?'<span class="badge b-danger">Retrasada '+Math.abs(diasRestantes(o.fechaEstimadaEntrega))+'d</span>':o.estado==='EN PROCESO'?'<span class="badge b-info">En proceso</span>':'<span class="badge b-warning">Pendiente</span>';
+    var badge=o.estado==='ENTREGADA'?'<span class="badge b-success">Entregada</span>':recib?'<span class="badge b-success">'+ordenLlegadaLabel(o)+' '+((o.estado==='RECIBIDA'?o.fechaRecepcion:o.fechaListo)||'')+'</span>':o.estado==='EN_TRANSITO_CLIENTE'?'<span class="badge b-info">🚛 En tránsito al cliente'+(o.destinoDirecto?' · '+esc(o.destinoDirecto):'')+'</span>':o.estado==='CARGADA'?'<span class="badge b-info">Orden cargada</span>':lista?'<span class="badge b-info">Lista en planta</span>':retra?'<span class="badge b-danger">Retrasada '+Math.abs(diasRestantes(o.fechaEstimadaEntrega))+'d</span>':o.estado==='EN PROCESO'?'<span class="badge b-info">En proceso</span>':'<span class="badge b-warning">Pendiente</span>';
     h+='<div class="orden-item'+(recib?' recibida':retra?' retrasada':'')+'">';
     h+='<div class="orden-head"><span class="orden-tipo">'+tipoLabel(o.tipo)+(o.numeroOC?' #'+esc(o.numeroOC):'')+'</span>'+badge+'</div>';
     h+='<div class="sfield-row" style="margin-bottom:8px"><div class="sfield" style="margin-bottom:0"><label>'+(o.tipo==='OF'?'Subcontratado':'Proveedor')+'</label><input type="text" value="'+esc(o.proveedor)+'" onchange="ordCampo('+i+',\'proveedor\',this.value)"></div><div class="sfield" style="margin-bottom:0"><label># Orden</label><input type="text" value="'+esc(o.numeroOC)+'" onchange="ordCampo('+i+',\'numeroOC\',this.value)"></div></div>';
@@ -3885,7 +3885,7 @@ async function guardarUbicacion(){
   toast('Ubicación guardada — todos pueden verla en la ficha','ok');
 }
 // ── Estado rápido desde la ficha del pedido (para el almacenista) ──
-var ESTADOS_ORDEN=[['PENDIENTE','Pendiente'],['EN PROCESO','En proceso'],['LISTA_PROVEEDOR','Lista en planta proveedor'],['CARGADA','Orden cargada'],['RECIBIDA','Recibida (sin preparar)'],['LISTO_ALMACEN','Listo en almacén (embalado)'],['LISTO_OFICINA','Listo en oficina'],['ENTREGADA','Entregada']];
+var ESTADOS_ORDEN=[['PENDIENTE','Pendiente'],['EN PROCESO','En proceso'],['LISTA_PROVEEDOR','Lista en planta proveedor'],['CARGADA','Orden cargada'],['EN_TRANSITO_CLIENTE','En tránsito al cliente (directo)'],['RECIBIDA','Recibida (sin preparar)'],['LISTO_ALMACEN','Listo en almacén (embalado)'],['LISTO_OFICINA','Listo en oficina'],['ENTREGADA','Entregada']];
 function selEstadoRapidoHTML(p,o){
   var actual=o.estado||'PENDIENTE';
   return '<select class="ord-rapido" aria-label="Estado de la orden" onclick="event.stopPropagation()" onchange="ordEstadoRapido(\''+esc(p.id)+'\',\''+esc(o.id)+'\',this.value)" style="font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--card,#fff);color:inherit;max-width:100%">'
@@ -5244,6 +5244,7 @@ function repOcBadge(f){
   var o=f.refs[0].o;
   if(o.estado==='ENTREGADA')return '<span class="badge b-success">Entregada</span>';
   if(ordenRecibida(o))return '<span class="badge b-success">'+ordenLlegadaLabel(o)+'</span>';
+  if(o.estado==='EN_TRANSITO_CLIENTE')return '<span class="badge b-info">🚛 En tránsito al cliente</span>';
   if(ordenListaPlanta(o))return '<span class="badge b-info">Lista en planta</span>';
   if(o.estado==='CARGADA')return '<span class="badge b-info">Orden cargada</span>';
   if(o.estado==='EN PROCESO')return '<span class="badge b-info">En proceso</span>';
@@ -6141,7 +6142,7 @@ function instAgendaCard(p){
 function cargaPlan(){if(!DB.cargaPlan||!Array.isArray(DB.cargaPlan.items))DB.cargaPlan={items:[]};return DB.cargaPlan;}
 function cargaTiene(pid,oid){return cargaPlan().items.some(function(x){return x.pedidoId===pid&&x.ordenId===oid;});}
 function cargaRef(it){var p=DB.pedidos.find(function(x){return x.id===it.pedidoId;});if(!p)return null;var o=getOrdenes(p).find(function(y){return y.id===it.ordenId;});if(!o)return null;return {p:p,o:o,cargado:!!it.cargado};}
-function cargaDisponibles(){var out=[];DB.pedidos.forEach(function(p){if(p.estatus==='ENTREGADO')return;getOrdenes(p).forEach(function(o){if(ordenRecibida(o)||o.estado==='ENTREGADA'||o.estado==='CARGADA')return;out.push({p:p,o:o});});});return out;}
+function cargaDisponibles(){var out=[];DB.pedidos.forEach(function(p){if(p.estatus==='ENTREGADO')return;getOrdenes(p).forEach(function(o){if(ordenRecibida(o)||o.estado==='ENTREGADA'||o.estado==='CARGADA'||o.estado==='EN_TRANSITO_CLIENTE')return;out.push({p:p,o:o});});});return out;}
 function cargaPrioridad(a,b){var da=diasRestantes(a.p.fechaLimite),db=diasRestantes(b.p.fechaLimite);if(da===null&&db===null)return 0;if(da===null)return 1;if(db===null)return -1;return da-db;}
 function cargaAgregar(pid,oid){if(cargaTiene(pid,oid))return;cargaPlan().items.push({pedidoId:pid,ordenId:oid,cargado:false});guardarDB();renderPlanificacion(document.getElementById('content'));}
 function cargaQuitar(pid,oid){var pl=cargaPlan();pl.items=pl.items.filter(function(x){return !(x.pedidoId===pid&&x.ordenId===oid);});guardarDB();renderPlanificacion(document.getElementById('content'));}
@@ -6196,6 +6197,7 @@ function entregaDir(p){return (p.direccion||'').trim()||(p.ciudad||'').trim()||'
 function entregaGuiaEstado(o){
   if(o.estado==='ENTREGADA')return {t:'✅ Entregada',c:'#16a34a',pend:false};
   var gd=o.guiaDespacho;
+  if(o.estado==='EN_TRANSITO_CLIENTE')return {t:'🚛 En tránsito al cliente (directo)'+(o.destinoDirecto?' · '+o.destinoDirecto:''),c:'#2563eb',pend:false};
   if(gd&&gd.cuadra===true)return {t:'✅ Guía OK · cargada',c:'#16a34a',pend:false};
   if(gd&&gd.cuadra===false)return {t:'⚠️ Guía con diferencias',c:'#d97706',pend:true};
   if(gd)return {t:'📄 Guía recibida',c:'#2563eb',pend:false};
