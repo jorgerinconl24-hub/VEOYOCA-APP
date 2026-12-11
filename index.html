@@ -4307,6 +4307,10 @@ function pedidoCoincideBusqueda(p,q){
   var base=((p.numero||'')+' '+(p.cliente||'')+' '+(p.ciudad||'')+' '+vendedorPedido(p)).toLowerCase();
   if(base.indexOf(ql)>=0)return true;
   if(String(p.descripcion||'').toLowerCase().indexOf(ql)>=0)return true;
+  // Buscar por número de orden: "OF 3", "INV 00012", "OC 564" o el número escrito en el documento.
+  var mo=ql.match(/^\s*(oc|of|inv(?:entario)?)?\s*#?\s*0*(\d+)\s*$/);
+  if(mo){var tq=mo[1]?(mo[1]==='oc'?'OC':mo[1]==='of'?'OF':'INVENTARIO'):'';
+    if(getOrdenes(p).some(function(o){if(tq&&o.tipo!==tq)return false;var n1=String(o.numeroOC||'').replace(/^0+/,''),n2=String(o.numeroDocumento||'').replace(/\D/g,'').replace(/^0+/,'');return (n1&&n1===mo[2])||(n2&&n2===mo[2]);}))return true;}
   return busqRenglonesPedido(p,q).length>0;
 }
 function chipVendedorPedido(p){
