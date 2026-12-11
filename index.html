@@ -3742,6 +3742,7 @@ function renderOrdenesBody(){
     // Siguiente paso: recibida todav\u00eda no es lista; falta prepararla para despacho.
     if(o.estado==='RECIBIDA')h+='<button class="btn btn-green btn-sm" onclick="ordCampo('+i+',\'estado\',\'LISTO_ALMACEN\')">\ud83d\udce6 Listo en almac\u00e9n (envuelto, en paleta)</button>';
     if(o.pdfUrl)h+='<a href="'+esc(o.pdfUrl)+'" target="_blank" class="btn btn-blue btn-sm" style="text-decoration:none">📄 Ver</a>';
+    if(Array.isArray(o.archivosAnteriores)&&o.archivosAnteriores.length)h+=o.archivosAnteriores.map(function(a,k){return '<a href="'+esc(a.url)+'" target="_blank" class="btn btn-ghost btn-sm" style="text-decoration:none" title="Versión reemplazada '+esc(a.reemplazadaEl||'')+'">🕘 Versión anterior '+(k+1)+'</a>';}).join('');
     h+='<input type="file" id="ord-cam-'+i+'" accept="image/*" capture="environment" style="display:none" onchange="ordAdjuntarPDF('+i+',this)"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'ord-cam-'+i+'\').click()">📷 Foto</button>';
     h+='<input type="file" id="ord-file-'+i+'" accept="image/*,.pdf" style="display:none" onchange="ordAdjuntarPDF('+i+',this)"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'ord-file-'+i+'\').click()">🖼️ '+(o.pdfUrl?'Cambiar imagen/PDF':'Adjuntar imagen o PDF')+'</button>';
     h+='<button class="btn btn-red btn-sm" style="margin-left:auto" onclick="ordEliminar('+i+')">Eliminar</button></div>';
