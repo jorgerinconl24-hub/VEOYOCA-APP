@@ -3681,6 +3681,11 @@ function renderOrdenesBody(){
   var p=pedidoOrd();if(!p)return;
   var os=p.ordenes;var r=resumenOrdenes(p);var cb=cuelloBotella(p);
   var h='';
+  if(Array.isArray(p.notasEntregaPrevias)&&p.notasEntregaPrevias.length){
+    h+='<div style="background:var(--ibg,#eff6ff);border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:12px"><strong>\ud83d\udccc Nota(s) de entrega hechas antes del pedido:</strong> '
+      +p.notasEntregaPrevias.map(function(nx){var t='#'+esc(nx.numeroControl||'?')+(nx.cliente?' \u00b7 '+esc(nx.cliente):'')+' ('+(nx.detalle?'con detalle':nx.firmada?'firmada':'sin firmar')+(nx.fecha?', '+esc(nx.fecha):'')+')';return nx.pdfUrl?'<a href="'+esc(nx.pdfUrl)+'" target="_blank" style="color:var(--info)">'+t+'</a>':t;}).join(' \u00b7 ')
+      +(os.length?'':'<div style="color:var(--muted);margin-top:3px">Las \u00f3rdenes la tomar\u00e1n cuando se registren.</div>')+'</div>';
+  }
   if(os.length){
     h+='<div style="font-size:12px;color:var(--muted);margin-bottom:12px"><strong>'+r.listas+' de '+r.total+'</strong> recibidas'+(cb?' \u00B7 la entrega m\u00E1s lejana es <strong>'+cb.fechaEstimadaEntrega+'</strong> ('+esc(cb.proveedor||tipoLabel(cb.tipo))+')':'')+'</div>';
     var rgm=riesgoLimite(p);
@@ -3728,7 +3733,7 @@ function renderOrdenesBody(){
     }
     // Notas de entrega adjuntadas (firmadas por el cliente al recibir)
     if(Array.isArray(o.notasEntrega)&&o.notasEntrega.length){
-      var nl=o.notasEntrega.map(function(nx){var t='#'+esc(nx.numeroControl||'?')+(nx.veoEntregada?' \u2705':'')+(nx.fecha?' ('+esc(nx.fecha)+')':'');return nx.pdfUrl?'<a href="'+esc(nx.pdfUrl)+'" target="_blank" style="color:var(--info)">'+t+'</a>':t;}).join(' \u00b7 ');
+      var nl=o.notasEntrega.map(function(nx){var t='#'+esc(nx.numeroControl||'?')+(nx.firmada===true?' \u270d\ufe0f firmada':nx.firmada===false?' (sin firmar)':'')+(nx.previaAlPedido?' \u00b7 hecha antes del pedido':'')+(nx.veoEntregada?' \u2705':'')+(nx.fecha?' ('+esc(nx.fecha)+')':'');return nx.pdfUrl?'<a href="'+esc(nx.pdfUrl)+'" target="_blank" style="color:var(--info)">'+t+'</a>':t;}).join(' \u00b7 ');
       var algunaVeo=o.notasEntrega.some(function(nx){return nx.veoEntregada;});
       h+='<div style="margin-top:6px;font-size:12px;font-weight:600;color:'+(algunaVeo?'var(--success)':'var(--muted)')+'">\ud83d\udcc4 Notas de entrega ('+o.notasEntrega.length+'): '+nl+(algunaVeo?' \u00b7 ENTREGADA \u2714':' \u00b7 falta "ENTREGADA"')+'</div>';
     }
