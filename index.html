@@ -3451,6 +3451,7 @@ function cardHTML(p,conEntregar){
   if(faltantes.length){
     h+='<div style="font-size:11px;color:#d97706;margin-top:4px">⚠️ Falta: '+faltantes.join(', ')+'</div>';
   }
+  h+=ubicacionEntregaHTML(p);
   if(p.estatus==='ANULADO')h+='<div style="font-size:11px;color:#dc2626;font-weight:700;margin-top:3px">🔴 Anulado'+(p.reemplazadoPor?' · reemplazado por #'+esc(p.reemplazadoPor):'')+'</div>';
   h+=instChipHTML(p);
   h+=transporteChipHTML(p);
@@ -4301,6 +4302,29 @@ function busqRenglonesPedido(p,q){
   var c=busqConsulta(q);
   if(!c.palabras.length)return [];
   return String(p.descripcion||'').split(/\s*\|\s*|\n+/).filter(function(r){return r&&busqRenglon(r,c);});
+}
+// Dónde está el pedido en la entrega: en ruta (nota sin firmar), despacho directo o
+// entregado con nota firmada. Incluye las notas hechas antes de que el pedido tuviera órdenes.
+function ubicacionEntregaHTML(p){
+  if(!p||p.estatus==='ENTREGADO'||p.estatus==='ANULADO')return '';
+  var os=getOrdenes(p)||[];var chips=[];
+  var chip=function(t,bg,c,url){var x='<span style="display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:'+bg+';color:'+c+';margin:4px 4px 0 0">'+t+'</span>';return url?'<a href="'+esc(url)+'" target="_blank" style="text-decoration:none">'+x+'</a>':x;};
+  var ultNota=function(o){var ns=Array.isArray(o.notasEntrega)?o.notasEntrega:[];return ns.length?ns[ns.length-1]:null;};
+  var enRuta=os.filter(function(o){return o.estado==='EN_RUTA_ENTREGA';});
+  if(enRuta.length){var n=ultNota(enRuta[0]);chips.push(chip('🚚 En ruta al cliente'+(enRuta.length<os.length?' ('+enRuta.length+'/'+os.length+' órdenes)':'')+(n&&n.numeroControl?' · nota #'+esc(n.numeroControl)+' sin firmar':'')+(n&&n.fecha?' ('+esc(String(n.fecha).slice(0,5))+')':''),'#dbeafe','#1d4ed8',n&&n.pdfUrl));}
+  var dir=os.filter(function(o){return o.estado==='EN_TRANSITO_CLIENTE';});
+  if(dir.length)chips.push(chip('🚛 Despacho directo en tránsito'+(dir[0].destinoDirecto?' → '+esc(dir[0].destinoDirecto):''),'#dbeafe','#1d4ed8'));
+  var ent=os.filter(function(o){return o.estado==='ENTREGADA';});
+  if(ent.length&&ent.length<os.length)chips.push(chip('✅ '+ent.length+'/'+os.length+' órdenes entregadas','#dcfce7','#166534'));
+  var listas=os.filter(function(o){return o.estado==='LISTO_ALMACEN'||o.estado==='LISTO_OFICINA';});
+  if(listas.length&&!enRuta.length)chips.push(chip('📦 Listo en almacén'+(listas.length<os.length?' ('+listas.length+'/'+os.length+')':''),'#fef3c7','#92400e'));
+  (Array.isArray(p.notasEntregaPrevias)?p.notasEntregaPrevias:[]).forEach(function(n){
+    if(os.length&&os.every(function(o){return (o.notasEntrega||[]).some(function(x){return String(x.numeroControl||'')===String(n.numeroControl||'');});}))return;
+    if(n.detalle)chips.push(chip('⚠️ Nota #'+esc(n.numeroControl||'?')+' con detalle','#fee2e2','#991b1b',n.pdfUrl));
+    else if(n.firmada)chips.push(chip('✅ Entregado al cliente · nota #'+esc(n.numeroControl||'?')+' firmada'+(os.length?'':' (faltan órdenes)'),'#dcfce7','#166534',n.pdfUrl));
+    else chips.push(chip('🚚 En ruta al cliente · nota #'+esc(n.numeroControl||'?')+' sin firmar'+(n.fecha?' ('+esc(String(n.fecha).slice(0,5))+')':''),'#dbeafe','#1d4ed8',n.pdfUrl));
+  });
+  return chips.length?'<div>'+chips.join('')+'</div>':'';
 }
 function pedidoCoincideBusqueda(p,q){
   q=String(q||'').trim();if(!q)return true;
