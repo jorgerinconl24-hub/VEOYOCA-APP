@@ -303,6 +303,7 @@ table.crm{border-collapse:collapse;font-size:12px;min-width:1780px}
 <div class="sfield-row"><div class="sfield"><label>Red social/Recomendado</label><input type="text" id="c-red" list="dl-red" placeholder="Ej: INSTAGRAM"></div>
 <div class="sfield"><label>Tipo de negocio</label><input type="text" id="c-tipo" list="dl-tipo" placeholder="Ej: CONCESIONARIO"></div></div>
 <div class="sfield-row"><div class="sfield"><label>Campa&#xF1;a de Meta (anuncio que lo trajo)</label><input type="text" id="c-campana" list="dl-camp" placeholder="Ej: RACK LIVIANO"><datalist id="dl-camp"></datalist><div id="c-camp-info" style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4"></div></div></div>
+<div class="sfield" id="c-ig-box" style="display:none"><label>&#x1F4AC; Instagram</label><div id="c-ig"></div></div>
 <div class="sfield-row"><div class="sfield"><label>Estado 1</label><select id="c-est1"><option value="SIN CONTACTAR">Sin contactar</option><option value="CONTACTADO">Contactado</option><option value="NO CONTESTA">No contesta</option><option value="A COTIZAR">A cotizar</option><option value="CERRADO">Cerrado</option><option value="NO INTERESADO">No interesado</option></select></div>
 <div class="sfield"><label>Estado 2</label><select id="c-est2" onchange="potMotivoVer()"><option value="">Sin estado</option><option value="POTENCIAL">Potencial</option><option value="INTERESADO">Interesado</option><option value="PRESUPUESTO ENVIADO">Presupuesto enviado</option><option value="EN NEGOCIACION">En negociaci&#xF3;n</option><option value="COMPRO">Compr&#xF3;</option><option value="NO COMPRO">No compr&#xF3;</option></select></div></div>
 <div class="sfield-row" id="c-pot-bloque" style="display:none"><div class="sfield"><label>&#xBF;Por qu&#xE9; es potencial? *</label><select id="c-pot-motivo" onchange="potMotivoVer()"><option value="">Elige el motivo</option><option value="PLANO">Me enviar&#xE1; un plano</option><option value="PRESUPUESTO">Le enviar&#xE9; presupuesto de sistema</option><option value="INTERESADO">Me pregunta, se ve interesado</option><option value="CITA">Me dio cita para visitarlo</option></select></div>
@@ -1374,7 +1375,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v140 · Campañas Meta: contactos nuevos, costo por contacto y top diario con recomendación';
+var APP_VERSION='v141 · Bandeja de Instagram: conversación, anuncio de origen y respuesta desde la app';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -4740,6 +4741,7 @@ function renderVentas(c){
     +'<button class="btn '+(VENTAS_VISTA==='lista'?'btn-dark':'btn-ghost')+' btn-sm" onclick="cambiarVistaVentas(\'lista\')">\u2630 Lista</button>'
     +'<button class="btn '+(VENTAS_VISTA==='tablero'?'btn-dark':'btn-ghost')+' btn-sm" onclick="cambiarVistaVentas(\'tablero\')">\u25A6 Tablero</button>'
     +'<button class="btn btn-ghost btn-sm" onclick="exportarClientesCSV()">CSV</button>'
+    +'<span id="ig-btn-slot">'+igBotonHTML()+'</span>'
     +'<button class="btn btn-green btn-sm" style="margin-left:auto" onclick="abrirCliente(null)">+ Nuevo cliente</button>'
     +'</div>'
     +'<div class="toolbar" style="border-top:none;align-items:center;gap:8px;flex-wrap:wrap">'
@@ -4755,6 +4757,164 @@ function renderVentas(c){
   if(_filt)Object.keys(_filt).forEach(function(k){var e=document.getElementById(k);if(e)e.value=_filt[k];});
   filtrarVentas();
   if(_pos)_scrollRestaurar(_pos);
+}
+// ═══ BANDEJA DE INSTAGRAM (mensajes que Meta manda a la app VEOYOCA Reportes) ═══
+// La conversación, el anuncio de origen y una caja para contestar. Arizon sigue
+// contestando igual: lo que se escriba aquí le llega al cliente en el mismo chat.
+var IG={lista:[],igsid:null,timer:null,puede:false,donde:null,cargando:false};
+function igHora(ts){if(!ts)return '';var d=new Date(ts);var hoy=new Date();var h=d.toLocaleTimeString('es-VE',{hour:'numeric',minute:'2-digit'});return d.toDateString()===hoy.toDateString()?h:d.toLocaleDateString('es-VE',{day:'numeric',month:'short'})+' '+h;}
+function igNorm(t){return String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/g,'');}
+function igNombre(c){return (c&&(c.nombre||(c.usuario?'@'+c.usuario:'')))||'Cliente de Instagram';}
+function igClienteDe(igsid){return getClientes().find(function(x){return x.igsid===igsid;})||null;}
+function igAnuncioHTML(a){
+  if(!a)return '<div style="font-size:12px;color:var(--muted)">No vino de un anuncio (o Meta no mandó el anuncio).</div>';
+  var p=[];if(a.campana)p.push('Campaña <b>'+esc(a.campana)+'</b>');if(a.conjunto)p.push('Conjunto '+esc(a.conjunto));if(a.adNombre||a.titulo)p.push('Anuncio “'+esc(a.adNombre||a.titulo)+'”');p.push('ID '+esc(a.adId));
+  return '<div style="font-size:12px;background:var(--ibg);color:var(--info);border-radius:8px;padding:6px 8px">📢 Vino de: '+p.join(' · ')+'</div>';
+}
+function igBurbujasHTML(msgs){
+  if(!msgs||!msgs.length)return '<div style="font-size:12px;color:var(--muted);padding:8px 0">Todavía no hay mensajes guardados de esta conversación.</div>';
+  return msgs.map(function(m){
+    var mio=m.de==='negocio';
+    var cuerpo=m.texto?esc(m.texto).replace(/\n/g,'<br>'):'';
+    (m.adjuntos||[]).forEach(function(a){
+      if(a.tipo==='image'&&a.url)cuerpo+='<div><img src="'+esc(a.url)+'" style="max-width:180px;max-height:180px;border-radius:8px;margin-top:4px" loading="lazy" referrerpolicy="no-referrer"></div>';
+      else cuerpo+='<div style="font-style:italic">['+esc(a.tipo||'adjunto')+']'+(a.url?' <a href="'+esc(a.url)+'" target="_blank" rel="noopener">abrir</a>':'')+'</div>';
+    });
+    if(m.borrado)cuerpo='<span style="text-decoration:line-through;opacity:.6">'+(cuerpo||'mensaje')+'</span><div style="font-size:11px;color:var(--danger)">🗑 El cliente anuló este mensaje</div>';
+    var quien=mio?(m.canal==='app'?'VEOYOCA'+(m.autor?' ('+esc(m.autor)+')':''):'VEOYOCA / Arizon'):'Cliente';
+    return '<div style="display:flex;justify-content:'+(mio?'flex-end':'flex-start')+';margin:4px 0"><div style="max-width:80%;padding:7px 10px;border-radius:12px;font-size:13px;line-height:1.35;'
+      +(mio?'background:var(--accent);color:#fff':'background:var(--bg);border:1px solid var(--border)')+'">'+(cuerpo||'<i>(sin texto)</i>')
+      +'<div style="font-size:10px;opacity:.7;margin-top:2px;text-align:right">'+quien+' · '+igHora(m.ts)+'</div></div></div>';
+  }).join('');
+}
+function igChatHTML(d,pref){
+  var h=igAnuncioHTML(d.anuncio);
+  h+='<div id="'+pref+'-msgs" style="max-height:320px;overflow-y:auto;margin:8px 0;padding:4px;border:1px solid var(--border);border-radius:10px">'+igBurbujasHTML(d.mensajes)+'</div>';
+  if(!d.puedeResponder)h+='<div style="font-size:12px;color:var(--muted)">Tu usuario puede leer esta conversación pero no contestarla.</div>';
+  else if(!d.ventanaAbierta)h+='<div style="font-size:12px;color:var(--warning)">Pasaron más de 24 horas desde el último mensaje del cliente: Instagram no deja contestar desde la app hasta que vuelva a escribir.</div>';
+  else h+='<div style="display:flex;gap:6px"><textarea id="'+pref+'-txt" rows="2" style="flex:1" placeholder="Escribe tu respuesta…"></textarea><button class="btn btn-blue btn-sm" onclick="igEnviar(\''+esc(d.conversacion.igsid)+'\',\''+pref+'\')">Enviar</button></div>'
+    +'<div style="font-size:11px;color:var(--muted);margin-top:3px">Arizon también contesta este chat. Lo que envíes le llega al cliente por Instagram.</div>';
+  return h;
+}
+function igCargarConversacion(igsid,pref,silencioso){
+  var box=document.getElementById(pref);if(!box)return;
+  if(!silencioso)box.innerHTML='<div style="font-size:12px;color:var(--muted)">Cargando conversación…</div>';
+  fetch(VEO_API+'/ig/conversacion?igsid='+encodeURIComponent(igsid)).then(function(r){return r.json();}).then(function(d){
+    box=document.getElementById(pref);if(!box)return;
+    if(!d.ok){box.innerHTML='<div style="font-size:12px;color:var(--danger)">No se pudo cargar: '+esc(d.error||'error')+'</div>';return;}
+    var txt=document.getElementById(pref+'-txt'),borrador=txt?txt.value:'';
+    var ms=document.getElementById(pref+'-msgs'),abajo=!ms||ms.scrollTop+ms.clientHeight>=ms.scrollHeight-30;
+    box.innerHTML=igChatHTML(d,pref);
+    var t2=document.getElementById(pref+'-txt');if(t2&&borrador)t2.value=borrador;
+    ms=document.getElementById(pref+'-msgs');if(ms&&abajo)ms.scrollTop=ms.scrollHeight;
+  }).catch(function(e){if(!silencioso&&box)box.innerHTML='<div style="font-size:12px;color:var(--danger)">Sin conexión con el servidor.</div>';});
+}
+function igEnviar(igsid,pref){
+  var t=document.getElementById(pref+'-txt');var texto=t?t.value.trim():'';
+  if(!texto)return;
+  if(!confirm('¿Enviar este mensaje al cliente por Instagram?\n\n“'+texto+'”\n\nArizon también contesta en este chat.'))return;
+  t.disabled=true;
+  fetch(VEO_API+'/ig/responder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({igsid:igsid,texto:texto})}).then(function(r){return r.json();}).then(function(d){
+    t.disabled=false;
+    if(!d.ok){toast(d.error||'No se envió','err');return;}
+    t.value='';toast('Mensaje enviado por Instagram','ok');igCargarConversacion(igsid,pref,true);
+  }).catch(function(){t.disabled=false;toast('Sin conexión con el servidor','err');});
+}
+// En la ficha del cliente
+// Quién ve la bandeja: admins y los usuarios que el servidor autoriza (IG_RESPONDEN en Render).
+var IG_PERMISO=null;
+function igPuedeVer(){return (SESSION&&SESSION.rol==='admin')||IG_PERMISO===true;}
+function igBotonHTML(){
+  if(IG_PERMISO===null&&SESSION&&SESSION.rol!=='admin'){IG_PERMISO=false;fetch(VEO_API+'/ig/permiso').then(function(r){return r.json();}).then(function(d){IG_PERMISO=!!(d&&d.ok&&d.puede);var sl=document.getElementById('ig-btn-slot');if(sl)sl.innerHTML=igBotonHTML();}).catch(function(){IG_PERMISO=null;});}
+  return igPuedeVer()?'<button class="btn btn-ghost btn-sm" onclick="abrirBandejaIg()">\uD83D\uDCE5 Instagram</button>':'';
+}
+function igLlenarFicha(cl){
+  var wrap=document.getElementById('c-ig-box'),box=document.getElementById('c-ig');if(!wrap||!box)return;
+  if(!cl){wrap.style.display='none';box.innerHTML='';return;}
+  wrap.style.display='';
+  if(cl.igsid){igCargarConversacion(cl.igsid,'c-ig');return;}
+  if(!igPuedeVer()){wrap.style.display='none';box.innerHTML='';return;}
+  box.innerHTML='<div style="font-size:12px;color:var(--muted)">Sin conversación de Instagram vinculada.</div><button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="igElegirParaCliente(\''+esc(cl.id)+'\')">Vincular conversación</button><div id="c-ig-elegir"></div>';
+}
+function igElegirParaCliente(clId){
+  var box=document.getElementById('c-ig-elegir');if(!box)return;
+  var cl=getClientes().find(function(x){return x.id===clId;});
+  box.innerHTML='<div style="font-size:12px;color:var(--muted)">Buscando conversaciones…</div>';
+  fetch(VEO_API+'/ig/conversaciones').then(function(r){return r.json();}).then(function(d){
+    if(!d.ok){box.innerHTML='<div style="font-size:12px;color:var(--danger)">'+esc(d.error||'error')+'</div>';return;}
+    var n=igNorm(cl&&cl.nombre||'');
+    var libres=(d.conversaciones||[]).filter(function(c){return !c.clienteId;});
+    libres.sort(function(a,b){var pa=n&&a.nombreNorm&&n.indexOf(a.nombreNorm)>=0?1:0,pb=n&&b.nombreNorm&&n.indexOf(b.nombreNorm)>=0?1:0;return pb-pa||b.ultimoTs-a.ultimoTs;});
+    if(!libres.length){box.innerHTML='<div style="font-size:12px;color:var(--muted)">No hay conversaciones sin vincular.</div>';return;}
+    box.innerHTML=libres.slice(0,15).map(function(c){return '<div class="admin-row" style="cursor:pointer" onclick="igVincular(\''+esc(clId)+'\',\''+esc(c.igsid)+'\')"><div class="admin-info"><div class="admin-name">'+esc(igNombre(c))+'</div><div class="admin-meta">'+esc(String(c.ultimoTexto||'').substring(0,60))+' · '+igHora(c.ultimoTs)+'</div></div><span>Vincular</span></div>';}).join('');
+  }).catch(function(){box.innerHTML='<div style="font-size:12px;color:var(--danger)">Sin conexión con el servidor.</div>';});
+}
+function igVincular(clId,igsid){
+  fetch(VEO_API+'/ig/vincular',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clienteId:clId,igsid:igsid})}).then(function(r){return r.json();}).then(function(d){
+    if(!d.ok){toast(d.error||'No se vinculó','err');return;}
+    var cl=getClientes().find(function(x){return x.id===clId;});if(cl)cl.igsid=igsid;
+    toast('Conversación vinculada','ok');
+    if(document.getElementById('modal-ig')&&document.getElementById('modal-ig').classList.contains('open'))igAbrirChat(igsid);
+    else igLlenarFicha(cl);
+  }).catch(function(){toast('Sin conexión con el servidor','err');});
+}
+// Bandeja (botón 📥 Instagram en Ventas)
+function asegurarModalIg(){
+  if(document.getElementById('modal-ig'))return;
+  var d=document.createElement('div');d.className='overlay';d.id='modal-ig';
+  d.innerHTML='<div class="sheet"><div class="sheet-handle"></div><div class="sheet-head"><h2 id="ig-titulo">📥 Instagram</h2><button class="sheet-close" onclick="igCerrar()">✕</button></div><div class="sheet-body" id="ig-body"></div></div>';
+  document.body.appendChild(d);
+}
+function igCerrar(){cerrarModal('modal-ig');if(IG.timer){clearInterval(IG.timer);IG.timer=null;}}
+function abrirBandejaIg(){
+  asegurarModalIg();abrirModal('modal-ig');IG.igsid=null;igListar(false);
+  if(IG.timer)clearInterval(IG.timer);
+  IG.timer=setInterval(function(){
+    var m=document.getElementById('modal-ig');if(!m||!m.classList.contains('open')){clearInterval(IG.timer);IG.timer=null;return;}
+    if(document.hidden)return;
+    if(IG.igsid)igCargarConversacion(IG.igsid,'ig-chat',true);else igListar(true);
+  },10000);
+}
+function igListar(silencioso){
+  var body=document.getElementById('ig-body');if(!body)return;
+  document.getElementById('ig-titulo').textContent='📥 Instagram';
+  if(!silencioso)body.innerHTML='<div style="font-size:13px;color:var(--muted)">Cargando conversaciones…</div>';
+  fetch(VEO_API+'/ig/conversaciones').then(function(r){return r.json();}).then(function(d){
+    if(IG.igsid)return;
+    if(!d.ok){body.innerHTML='<div style="color:var(--danger);font-size:13px">No se pudo cargar: '+esc(d.error||'error')+'</div>';return;}
+    IG.lista=d.conversaciones||[];IG.puede=!!d.puedeResponder;
+    if(!IG.lista.length){body.innerHTML='<div style="font-size:13px;color:var(--muted)">Todavía no llegan mensajes de Instagram a la app. Llegan cuando Meta apruebe la app VEOYOCA Reportes.</div>';return;}
+    body.innerHTML=IG.lista.map(function(c){
+      var cl=c.clienteId?getClientes().find(function(x){return x.id===c.clienteId;}):igClienteDe(c.igsid);
+      var nuevo=c.ultimoDe==='cliente';
+      return '<div class="admin-row" style="cursor:pointer" onclick="igAbrirChat(\''+esc(c.igsid)+'\')"><div class="admin-info"><div class="admin-name">'+(nuevo?'🔵 ':'')+esc(igNombre(c))+(cl?' <span style="font-size:11px;color:var(--success)">· '+esc(cl.nombre||'cliente')+'</span>':'')+'</div>'
+        +'<div class="admin-meta">'+(c.adTitulo?'📢 '+esc(c.adTitulo)+' · ':'')+esc(String(c.ultimoTexto||'').substring(0,70))+'</div></div><span style="font-size:11px;color:var(--muted);white-space:nowrap">'+igHora(c.ultimoTs)+'</span></div>';
+    }).join('');
+  }).catch(function(){if(!silencioso)body.innerHTML='<div style="color:var(--danger);font-size:13px">Sin conexión con el servidor.</div>';});
+}
+function igAbrirChat(igsid){
+  IG.igsid=igsid;
+  var c=IG.lista.find(function(x){return x.igsid===igsid;})||{igsid:igsid};
+  var cl=c.clienteId?getClientes().find(function(x){return x.id===c.clienteId;}):igClienteDe(igsid);
+  document.getElementById('ig-titulo').textContent='💬 '+igNombre(c);
+  var h='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-ghost btn-sm" onclick="IG.igsid=null;igListar(false)">← Conversaciones</button>';
+  if(cl)h+='<button class="btn btn-ghost btn-sm" onclick="igCerrar();abrirCliente(\''+esc(cl.id)+'\')">Abrir ficha de '+esc(cl.nombre||'cliente')+'</button>';
+  else h+='<button class="btn btn-ghost btn-sm" onclick="igBuscarCliente(\''+esc(igsid)+'\')">Vincular a un cliente</button>';
+  h+='</div><div id="ig-vinc"></div><div id="ig-chat"></div>';
+  document.getElementById('ig-body').innerHTML=h;
+  igCargarConversacion(igsid,'ig-chat');
+}
+function igBuscarCliente(igsid){
+  var box=document.getElementById('ig-vinc');if(!box)return;
+  var c=IG.lista.find(function(x){return x.igsid===igsid;})||{};
+  box.innerHTML='<input type="text" id="ig-vinc-q" placeholder="Buscar cliente por nombre o teléfono" value="'+esc(c.nombre||'')+'" oninput="igBuscarClienteLista(\''+esc(igsid)+'\')" style="width:100%"><div id="ig-vinc-res"></div>';
+  igBuscarClienteLista(igsid);
+}
+function igBuscarClienteLista(igsid){
+  var q=(document.getElementById('ig-vinc-q').value||'').toLowerCase().trim(),res=document.getElementById('ig-vinc-res');
+  if(q.length<2){res.innerHTML='';return;}
+  var l=getClientes().filter(function(x){return (x.nombre||'').toLowerCase().indexOf(q)>=0||(x.telefono||'').indexOf(q)>=0;}).slice(0,8);
+  res.innerHTML=l.length?l.map(function(x){return '<div class="admin-row" style="cursor:pointer" onclick="igVincular(\''+esc(x.id)+'\',\''+esc(igsid)+'\')"><div class="admin-info"><div class="admin-name">'+esc(x.nombre||'')+'</div><div class="admin-meta">'+esc(x.telefono||'')+' · '+esc(x.vendedor||'sin vendedor')+'</div></div><span>Vincular</span></div>';}).join(''):'<div style="font-size:12px;color:var(--muted)">Sin resultados.</div>';
 }
 function cambiarVistaVentas(v){VENTAS_VISTA=v;localStorage.setItem('veo_ventas_vista',v);renderVentas(document.getElementById('content'));}
 // ¿El cliente fue marcado como CONTACTADO en la fecha dada (DD/MM/YYYY) por 'quien'?
@@ -5410,6 +5570,7 @@ function abrirCliente(id,focoSeguimiento){
   document.getElementById('c-red').value=cl?(cl.redSocial||''):'';
   document.getElementById('c-tipo').value=cl?(cl.tipoNegocio||''):'';
   campLlenarFicha(cl);
+  igLlenarFicha(cl);
   document.getElementById('c-est1').value=cl?(cl.estado1||'SIN CONTACTAR'):'SIN CONTACTAR';
   document.getElementById('c-est2').value=cl?(cl.estado2||''):'';
   document.getElementById('c-pot-motivo').value=cl?(cl.potencialMotivo||''):'';
