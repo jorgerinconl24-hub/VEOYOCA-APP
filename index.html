@@ -302,6 +302,7 @@ table.crm{border-collapse:collapse;font-size:12px;min-width:1780px}
 <div class="sfield"><label>Cantidad de muebles</label><input type="number" id="c-cantidad" placeholder="0" min="0"></div></div>
 <div class="sfield-row"><div class="sfield"><label>Red social/Recomendado</label><input type="text" id="c-red" list="dl-red" placeholder="Ej: INSTAGRAM"></div>
 <div class="sfield"><label>Tipo de negocio</label><input type="text" id="c-tipo" list="dl-tipo" placeholder="Ej: CONCESIONARIO"></div></div>
+<div class="sfield-row"><div class="sfield"><label>Campa&#xF1;a de Meta (anuncio que lo trajo)</label><input type="text" id="c-campana" list="dl-camp" placeholder="Ej: RACK LIVIANO"><datalist id="dl-camp"></datalist><div id="c-camp-info" style="font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4"></div></div></div>
 <div class="sfield-row"><div class="sfield"><label>Estado 1</label><select id="c-est1"><option value="SIN CONTACTAR">Sin contactar</option><option value="CONTACTADO">Contactado</option><option value="NO CONTESTA">No contesta</option><option value="A COTIZAR">A cotizar</option><option value="CERRADO">Cerrado</option><option value="NO INTERESADO">No interesado</option></select></div>
 <div class="sfield"><label>Estado 2</label><select id="c-est2" onchange="potMotivoVer()"><option value="">Sin estado</option><option value="POTENCIAL">Potencial</option><option value="INTERESADO">Interesado</option><option value="PRESUPUESTO ENVIADO">Presupuesto enviado</option><option value="EN NEGOCIACION">En negociaci&#xF3;n</option><option value="COMPRO">Compr&#xF3;</option><option value="NO COMPRO">No compr&#xF3;</option></select></div></div>
 <div class="sfield-row" id="c-pot-bloque" style="display:none"><div class="sfield"><label>&#xBF;Por qu&#xE9; es potencial? *</label><select id="c-pot-motivo" onchange="potMotivoVer()"><option value="">Elige el motivo</option><option value="PLANO">Me enviar&#xE1; un plano</option><option value="PRESUPUESTO">Le enviar&#xE9; presupuesto de sistema</option><option value="INTERESADO">Me pregunta, se ve interesado</option><option value="CITA">Me dio cita para visitarlo</option></select></div>
@@ -548,7 +549,7 @@ var _campoHuella={};
 // base valida contra la cual comparar. Mandar 'inv' o 'cargaPlan' en ese
 // estado equivale a borrarlos. Se bloquean hasta tener datos reales.
 var _servidorLeido=false;
-var _CAMPOS_PROTEGIDOS=['inv','cargaPlan','pedidos','ofertasPrecios','instaladores','fin','ordenesPendientes'];
+var _CAMPOS_PROTEGIDOS=['inv','cargaPlan','pedidos','ofertasPrecios','instaladores','fin','ordenesPendientes','campanasMeta'];
 function _campoValor(k){
   if(k==='bitacora')return DB.bitacora.slice(-500);
   if(k==='usuarios')return DB.usuarios||[];
@@ -564,9 +565,10 @@ function _campoValor(k){
   if(k==='botProductos')return DB.botProductos||{};
   if(k==='fotosPrecios')return DB.fotosPrecios||{};
   if(k==='ordenesPendientes')return DB.ordenesPendientes||[];
+  if(k==='campanasMeta')return DB.campanasMeta||[];
   return null;
 }
-var _CAMPOS=['usuarios','pedidos','bitacora','presupuestosDoc','pedidosDoc','ofertasPrecios','instaladores','cargaPlan','desgloses','inv','fin','botProductos','fotosPrecios','ordenesPendientes'];
+var _CAMPOS=['usuarios','pedidos','bitacora','presupuestosDoc','pedidosDoc','ofertasPrecios','instaladores','cargaPlan','desgloses','inv','fin','botProductos','fotosPrecios','ordenesPendientes','campanasMeta'];
 // Marca todos los campos como "iguales al servidor" (al cargar o al recibir cambios).
 function _sellarHuellas(){
   _CAMPOS.forEach(function(k){try{_campoHuella[k]=JSON.stringify(_campoValor(k));}catch(e){_campoHuella[k]='';}});
@@ -1372,7 +1374,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v138 · Entregados y cobrados + búsqueda muestra entregados';
+var APP_VERSION='v139 · Campaña de Meta de cada cliente + reporte por campaña';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2257,6 +2259,7 @@ function cotUIstats(){
   }
   b+='</div>';
   PN.fuentes=b;
+  PN.campanas='<div id="camp-panel">'+campPanelHTML()+'</div>';
 
   // 7) CIUDADES
   var ciuTotal={},ciuSem={};
@@ -2442,7 +2445,7 @@ function cotUIstats(){
   // ── SELECTOR (chips) ─────────────────────────────────────────
   var chips=[['resumen','📊 Resumen'],['embudo','🔻 Embudo'],['sinatender','🔴 Sin atender']];
   if(esDuenoJorge())chips.push(['atencion','⏱ Atención']);
-  chips=chips.concat([['objeciones','🚫 Por qué no compran'],['fuentes','📣 Fuentes'],['ciudades','🏙️ Ciudades'],['pordia','🗓️ Por día'],['preguntados','❓ Preguntados'],['cotizados','🔝 Cotizados'],['cerrados','✅ Más vendidos'],['topmes','📈 Top productos por mes'],['cotizbot','🏗️ Cotizaciones bot'],['vendedores','🧑‍💼 Vendedores'],['pedidos','🚚 Pedidos']]);
+  chips=chips.concat([['objeciones','🚫 Por qué no compran'],['fuentes','📣 Fuentes'],['campanas','📢 Campañas Meta'],['ciudades','🏙️ Ciudades'],['pordia','🗓️ Por día'],['preguntados','❓ Preguntados'],['cotizados','🔝 Cotizados'],['cerrados','✅ Más vendidos'],['topmes','📈 Top productos por mes'],['cotizbot','🏗️ Cotizaciones bot'],['vendedores','🧑‍💼 Vendedores'],['pedidos','🚚 Pedidos']]);
   var keysSet={};chips.forEach(function(c){keysSet[c[0]]=true;});
   if(!keysSet[STAT_SEL])STAT_SEL='resumen';
 
@@ -2457,6 +2460,168 @@ function cotUIstats(){
   return h;
 }
 var STAT_SEL='resumen';
+// ═══════════════════════════════════════════════════════════
+// REPORTE POR CAMPAÑA DE META (Cotizar › Estadísticas › 📢 Campañas Meta)
+// Por cada anuncio: leads, prospectos reales, presupuestos, ventas, monto
+// vendido y tasa de cierre. Los clientes se agrupan por la semana en que
+// ENTRARON a la app (lunes a domingo), aunque compren semanas después: así se
+// ve cuánto vendió de verdad cada anuncio. Se puede filtrar por vendedor y
+// cargar lo gastado en Meta para ver el costo por venta.
+// ═══════════════════════════════════════════════════════════
+var CAMP_PER='';      // '' = esta semana; 'YYYY-MM-DD' = semana que empieza ese lunes; '4S' = últimas 4 semanas; 'TODO'
+var CAMP_VEND='';     // '' = todos los vendedores
+var CAMP_EDIT=null;   // copia de la lista mientras se edita
+function _campLunes(ts){var d=new Date(ts);var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());var dw=x.getDay();x.setDate(x.getDate()+(dw===0?-6:1-dw));return x;}
+function _campKey(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function _campDM(d){return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2);}
+function campRefrescar(){var el=document.getElementById('camp-panel');if(el)el.innerHTML=campPanelHTML();}
+function campPer(v){CAMP_PER=v;campRefrescar();}
+function campVend(v){CAMP_VEND=v;campRefrescar();}
+// Prospecto real: el cliente respondió y mostró interés de verdad (Potencial,
+// Interesado, A cotizar, con presupuesto, en negociación o ya compró).
+function campEsProspecto(cl){
+  var e1=est1De(cl),e2=(cl.estado2||'').toString().toUpperCase();
+  if(['POTENCIAL','INTERESADO','PRESUPUESTO ENVIADO','EN NEGOCIACION','COMPRO'].indexOf(e2)>=0)return true;
+  if(e1==='A COTIZAR'||e1==='CERRADO')return true;
+  return presuListaCliente(cl).length>0||cl.potencialMotivo;
+}
+function campTienePresu(cl){
+  var e2=(cl.estado2||'').toString().toUpperCase();
+  return presuListaCliente(cl).length>0||['PRESUPUESTO ENVIADO','EN NEGOCIACION'].indexOf(e2)>=0;
+}
+// Monto vendido de un cliente: base imponible de sus pedidos (no anulados).
+function campMontoCliente(cl,mapaPed){
+  var t=0,vistos={};
+  pedidoListaCliente(cl).forEach(function(x){var n=_statNroP(x.numero);if(!n||vistos[n])return;vistos[n]=true;var p=mapaPed[n];if(p)t+=p;});
+  return t;
+}
+function campGastoGuardar(nombre,wk,val){
+  if(!Array.isArray(DB.campanasMeta)||!DB.campanasMeta.length)DB.campanasMeta=JSON.parse(JSON.stringify(CAMP_DEFECTO));
+  var e=DB.campanasMeta.find(function(x){return _campNorm(x.nombre)===_campNorm(nombre);});
+  // Campaña que llegó con su nombre desde Meta/Arizon y no está en la lista: se agrega para guardarle el gasto.
+  if(!e){e={codigo:'',nombre:String(nombre).toUpperCase(),adIds:[]};DB.campanasMeta.push(e);}
+  if(!e.gastos||typeof e.gastos!=='object')e.gastos={};
+  var n=parseFloat(String(val).replace(',','.'));
+  if(n>0)e.gastos[wk]=Math.round(n*100)/100;else delete e.gastos[wk];
+  guardarDB();campRefrescar();toast('Gasto guardado','ok');
+}
+function campEditLeer(){
+  if(!CAMP_EDIT)return;
+  CAMP_EDIT.forEach(function(x,i){
+    var c=document.getElementById('camp-c-'+i),n=document.getElementById('camp-n-'+i),a=document.getElementById('camp-a-'+i);
+    if(c)x.codigo=c.value.trim().toUpperCase().replace(/\s/g,'');
+    if(n)x.nombre=n.value.trim().toUpperCase();
+    if(a)x.adIds=a.value.split(/[^0-9]+/).filter(function(t){return t.length>=8;});
+  });
+}
+function campEditar(){CAMP_EDIT=JSON.parse(JSON.stringify(campLista()));campRefrescar();}
+function campAgregar(){campEditLeer();CAMP_EDIT.push({codigo:'',nombre:'',adIds:[]});campRefrescar();}
+function campQuitar(i){campEditLeer();CAMP_EDIT.splice(i,1);campRefrescar();}
+function campCancelar(){CAMP_EDIT=null;campRefrescar();}
+function campGuardarLista(){
+  campEditLeer();
+  var l=CAMP_EDIT.filter(function(x){return x.codigo||x.nombre;}),cods={};
+  for(var i=0;i<l.length;i++){
+    if(!l[i].nombre){toast('Cada campaña necesita su nombre','warn');return;}
+    if(!l[i].codigo)continue;   // el código es opcional: con el ID del anuncio basta
+    if(!/^[A-Z]{1,4}\d{1,3}$/.test(l[i].codigo)){toast('Código '+l[i].codigo+': usa letras y número, ej. RL2','warn');return;}
+    if(cods[l[i].codigo]){toast('El código '+l[i].codigo+' está repetido','warn');return;}
+    cods[l[i].codigo]=1;
+  }
+  DB.campanasMeta=l;CAMP_EDIT=null;guardarDB();campRefrescar();toast('Campañas guardadas','ok');
+}
+function campPanelHTML(){
+  var hoyL=_campLunes(Date.now()),semanas=[];
+  for(var i=0;i<12;i++){var d=new Date(hoyL.getTime());d.setDate(d.getDate()-7*i);semanas.push(d);}
+  var per=CAMP_PER||_campKey(hoyL),iniTS=0,finTS=Infinity,wk='',titulo='';
+  if(per==='TODO'){titulo='todo el historial';}
+  else if(per==='4S'){var i4=new Date(hoyL.getTime());i4.setDate(i4.getDate()-21);iniTS=i4.getTime();titulo='últimas 4 semanas';}
+  else{var sel=semanas.find(function(x){return _campKey(x)===per;})||hoyL;iniTS=sel.getTime();var fin=new Date(sel.getTime());fin.setDate(fin.getDate()+7);finTS=fin.getTime();wk=_campKey(sel);var ult=new Date(fin.getTime()-86400000);titulo='semana '+_campDM(sel)+' – '+_campDM(ult);}
+  var todos=getClientes().filter(function(cl){var t=_creacionTS(cl);return t&&t>=iniTS&&t<finTS;});
+  var vends={};todos.forEach(function(cl){vends[cl.vendedor||'Sin asignar']=1;});
+  var cls=CAMP_VEND?todos.filter(function(cl){return (cl.vendedor||'Sin asignar')===CAMP_VEND;}):todos;
+  var mapaPed={};(DB.pedidos||[]).forEach(function(p){if(p.estatus==='ANULADO')return;var n=_statNroP(p.numero);var m=parseFloat(p.monto||0);if(n&&m>0)mapaPed[n]=m;});
+  var lista=campLista(),filas={},orden=[];
+  lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0};orden.push(x.nombre);});
+  var SIN='SIN CAMPAÑA';
+  cls.forEach(function(cl){
+    var nom=campNombre(cl)||SIN;
+    if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0};orden.push(nom);}
+    var f=filas[nom];f.n++;
+    if(campEsProspecto(cl))f.pro++;
+    if(campTienePresu(cl))f.pre++;
+    if(_statCerrado(cl)){f.ven++;f.monto+=campMontoCliente(cl,mapaPed);}
+  });
+  var arr=orden.map(function(k){return filas[k];}).filter(function(f){return f.n>0||f.ent;});
+  arr.sort(function(a,b){if(a.nombre===SIN)return 1;if(b.nombre===SIN)return -1;return b.ven-a.ven||b.pro-a.pro||b.n-a.n;});
+  var puedeGasto=!!wk&&!CAMP_VEND;
+  var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0};
+  var th='padding:6px 4px;text-align:right;white-space:nowrap';
+  var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">📢 Campañas de Meta — '+esc(titulo)+'</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Qué anuncio trae prospectos de verdad y cuál cierra ventas. Cada cliente cuenta en la semana en que entró a la app, aunque compre después.</div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><select onchange="campPer(this.value)" style="padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:13px">';
+  semanas.forEach(function(x,i){var k=_campKey(x),fin=new Date(x.getTime()+6*86400000);h+='<option value="'+k+'"'+(per===k?' selected':'')+'>'+(i===0?'Esta semana':i===1?'Semana pasada':'Semana')+' '+_campDM(x)+' – '+_campDM(fin)+'</option>';});
+  h+='<option value="4S"'+(per==='4S'?' selected':'')+'>Últimas 4 semanas</option><option value="TODO"'+(per==='TODO'?' selected':'')+'>Todo</option></select>';
+  h+='<select onchange="campVend(this.value)" style="padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:13px"><option value="">Vendedor: todos</option>';
+  Object.keys(vends).sort().forEach(function(v){h+='<option value="'+esc(v)+'"'+(CAMP_VEND===v?' selected':'')+'>'+esc(v)+'</option>';});
+  h+='</select></div>';
+  h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:640px"><thead><tr style="text-align:left;border-bottom:2px solid #111">'
+    +'<th style="padding:6px 4px">Campaña</th><th style="'+th+'">Leads</th><th style="'+th+'">Prospectos reales</th><th style="'+th+'">Presupuestos</th><th style="'+th+'">Ventas</th><th style="'+th+'">Monto vendido</th><th style="'+th+'">Cierre</th>'
+    +(puedeGasto?'<th style="'+th+'">Gasto Meta $</th><th style="'+th+'">$ por prospecto</th><th style="'+th+'">$ por venta</th>':'')+'</tr></thead><tbody>';
+  arr.forEach(function(f){
+    var _eg=f.ent||(DB.campanasMeta||[]).find(function(x){return _campNorm(x.nombre)===_campNorm(f.nombre);});
+    var g=(puedeGasto&&_eg&&_eg.gastos&&_eg.gastos[wk])||0;
+    tot.n+=f.n;tot.pro+=f.pro;tot.pre+=f.pre;tot.ven+=f.ven;tot.monto+=f.monto;tot.gasto+=g;
+    var sin=f.nombre===SIN;
+    h+='<tr style="border-bottom:1px solid #eee'+(sin?';color:var(--muted)':'')+'"><td style="padding:6px 4px;font-weight:600">'+esc(f.nombre)+(f.codigo?' <span style="font-size:10px;color:#7c3aed">('+esc(f.codigo)+')</span>':'')+'</td>'
+      +'<td style="'+th+'">'+f.n+'</td>'
+      +'<td style="'+th+';font-weight:700;color:#1d4ed8">'+f.pro+(f.n?' <span style="font-size:10px;color:var(--muted)">'+_statPct(f.pro,f.n)+'</span>':'')+'</td>'
+      +'<td style="'+th+'">'+f.pre+'</td>'
+      +'<td style="'+th+';font-weight:700;color:#16a34a">'+f.ven+'</td>'
+      +'<td style="'+th+'">$'+fmtMoney(f.monto)+'</td>'
+      +'<td style="'+th+';font-weight:700;color:#7c3aed">'+_statPct(f.ven,f.n)+'</td>';
+    if(puedeGasto){
+      if(!sin)h+='<td style="'+th+'"><input type="number" step="0.01" min="0" value="'+(g||'')+'" placeholder="0" data-camp="'+esc(f.nombre)+'" onchange="campGastoGuardar(this.getAttribute(\'data-camp\'),\''+wk+'\',this.value)" style="width:80px;padding:4px;border:1px solid #d1d5db;border-radius:6px;text-align:right"></td>';
+      else h+='<td style="'+th+'">—</td>';
+      h+='<td style="'+th+'">'+(g&&f.pro?'$'+fmtMoney(g/f.pro):'—')+'</td><td style="'+th+'">'+(g&&f.ven?'$'+fmtMoney(g/f.ven):'—')+'</td>';
+    }
+    h+='</tr>';
+  });
+  h+='<tr style="border-top:2px solid #111;font-weight:800"><td style="padding:6px 4px">Total</td><td style="'+th+'">'+tot.n+'</td><td style="'+th+'">'+tot.pro+'</td><td style="'+th+'">'+tot.pre+'</td><td style="'+th+'">'+tot.ven+'</td><td style="'+th+'">$'+fmtMoney(tot.monto)+'</td><td style="'+th+'">'+_statPct(tot.ven,tot.n)+'</td>'
+    +(puedeGasto?'<td style="'+th+'">$'+fmtMoney(tot.gasto)+'</td><td style="'+th+'">'+(tot.gasto&&tot.pro?'$'+fmtMoney(tot.gasto/tot.pro):'—')+'</td><td style="'+th+'">'+(tot.gasto&&tot.ven?'$'+fmtMoney(tot.gasto/tot.ven):'—')+'</td>':'')+'</tr>';
+  h+='</tbody></table>';
+  h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px;line-height:1.5">'
+    +'<b>Prospecto real:</b> respondió y mostró interés (Potencial, Interesado, A cotizar, con presupuesto, en negociación o compró). '
+    +'<b>Ventas:</b> clientes en CERRADO o Compró. <b>Monto vendido:</b> base imponible de sus pedidos. <b>Cierre:</b> ventas ÷ leads. '
+    +(puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se carga viendo una sola semana con todos los vendedores. ')
+    +'<b>Sin campaña:</b> leads que no traen el código ni un ID de anuncio cargado abajo.</div>';
+  h+='</div>';
+  // ── Lista de campañas (códigos, nombres e IDs de anuncio)
+  h+='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">⚙️ Códigos de cada anuncio</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Lo normal es que la campaña llegue sola con el ID del anuncio que manda Arizon. Esta lista es el respaldo: el código va entre paréntesis en las preguntas de la plantilla de mensaje del anuncio en Meta; cuando el cliente toca la pregunta, el código llega con su primer mensaje. Si además pegas los ID de anuncio (columna "ID del anuncio" del Administrador de anuncios), también se reconocen los leads que ya llegaron con ese número en las notas.</div>';
+  if(CAMP_EDIT){
+    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Nombre</th><th style="padding:6px 4px">IDs de anuncio (separados por coma)</th><th></th></tr></thead><tbody>';
+    CAMP_EDIT.forEach(function(x,i){
+      h+='<tr style="border-bottom:1px solid #eee"><td style="padding:4px"><input id="camp-c-'+i+'" value="'+esc(x.codigo||'')+'" placeholder="RL2" style="width:64px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
+        +'<td style="padding:4px"><input id="camp-n-'+i+'" value="'+esc(x.nombre||'')+'" placeholder="RACK LIVIANO" style="width:100%;min-width:160px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
+        +'<td style="padding:4px"><input id="camp-a-'+i+'" value="'+esc((x.adIds||[]).join(', '))+'" placeholder="120212345678901234" style="width:100%;min-width:180px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
+        +'<td style="padding:4px"><button class="btn btn-ghost btn-sm" onclick="campQuitar('+i+')">✕</button></td></tr>';
+    });
+    h+='</tbody></table><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="campAgregar()">+ Agregar anuncio</button><button class="btn btn-ghost btn-sm" onclick="campCancelar()">Cancelar</button><button class="btn btn-green btn-sm" style="margin-left:auto" onclick="campGuardarLista()">Guardar campañas</button></div>';
+  }else{
+    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:480px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Campaña</th><th style="padding:6px 4px">Texto para la pregunta en Meta</th><th style="padding:6px 4px;text-align:right">IDs</th></tr></thead><tbody>';
+    lista.forEach(function(x){
+      h+='<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;font-weight:700;color:#7c3aed">'+esc(x.codigo||'—')+'</td><td style="padding:6px 4px">'+esc(x.nombre||'')+'</td><td style="padding:6px 4px;font-size:11px">'+(x.codigo?esc(campTextoMeta(x)):'—')+'</td><td style="padding:6px 4px;text-align:right">'+((x.adIds||[]).length||'—')+'</td></tr>';
+    });
+    h+='</tbody></table>';
+    if(!(Array.isArray(DB.campanasMeta)&&DB.campanasMeta.length))h+='<div style="font-size:11px;color:#b45309;margin-top:6px">Lista sugerida, aún sin guardar. Revísala y guárdala.</div>';
+    h+='<div style="margin-top:10px"><button class="btn btn-dark btn-sm" onclick="campEditar()">✏️ Editar códigos e IDs</button></div>';
+  }
+  h+='</div>';
+  return h;
+}
 function statSel(k){
   STAT_SEL=k;
   var ps=document.querySelectorAll('.stat-panel');
@@ -4474,7 +4639,7 @@ function renderVentas(c){
   // Si ya estábamos en Ventas, se conservan los filtros y la posición (antes se perdían y la lista saltaba arriba).
   var _filt=null,_pos=null;
   if(document.getElementById('ventas-lista')){
-    _filt={};['v-buscar','v-vendedor','v-est1','v-fecha-contacto'].forEach(function(k){var e=document.getElementById(k);if(e)_filt[k]=e.value;});
+    _filt={};['v-buscar','v-vendedor','v-est1','v-campana','v-fecha-contacto'].forEach(function(k){var e=document.getElementById(k);if(e)_filt[k]=e.value;});
     _pos=_scrollGuardar();
   }
   var cls=getClientes();
@@ -4494,11 +4659,14 @@ function renderVentas(c){
   var vopts='<option value="">Vendedor: todos</option>';Object.keys(vends).sort().forEach(function(v){vopts+='<option value="'+esc(v)+'">'+esc(v)+'</option>';});
   // Estados 1 presentes (los fijos + los que existan en los datos)
   var ests={};EST1_OPCIONES.forEach(function(e){ests[e]=1;});cls.forEach(function(x){ests[est1De(x)]=1;});
+  var cmps={};campLista().forEach(function(x){if(x.nombre)cmps[x.nombre]=1;});cls.forEach(function(x){var n=campNombre(x);if(n)cmps[n]=1;});
+  var copts='<option value="">Campaña: todas</option>'+Object.keys(cmps).sort().map(function(n){return '<option value="'+esc(n)+'">📢 '+esc(n)+'</option>';}).join('')+'<option value="__SIN__">Sin campaña</option>';
   var eopts='<option value="">Estado: todos</option>';Object.keys(ests).forEach(function(e){eopts+='<option value="'+esc(e)+'">'+esc(e)+'</option>';});eopts+='<option value="__VENC__">Seguimiento vencido</option><option value="__EMPRESA__">⭐ Solo empresas</option>';
   var toolbar='<div class="toolbar">'
     +'<input type="text" id="v-buscar" placeholder="Buscar nombre, tel\u00E9fono, producto..." oninput="filtrarVentas()">'
     +'<select id="v-vendedor" onchange="filtrarVentas()">'+vopts+'</select>'
     +'<select id="v-est1" onchange="filtrarVentas()">'+eopts+'</select>'
+    +'<select id="v-campana" onchange="filtrarVentas()">'+copts+'</select>'
     +'</div>'
     +'<div class="toolbar" style="border-top:none">'
     +'<button class="btn '+(VENTAS_VISTA==='tabla'?'btn-dark':'btn-ghost')+' btn-sm" onclick="cambiarVistaVentas(\'tabla\')">\u25A4 Tabla</button>'
@@ -4534,6 +4702,7 @@ function clientesFiltrados(){
   var b=((document.getElementById('v-buscar')||{value:''}).value||'').toLowerCase();
   var fv=(document.getElementById('v-vendedor')||{value:''}).value;
   var fe=(document.getElementById('v-est1')||{value:''}).value;
+  var fcm=(document.getElementById('v-campana')||{value:''}).value;
   var ffc=(document.getElementById('v-fecha-contacto')||{value:''}).value; // YYYY-MM-DD
   var fechaSel=ffc?inputFecha(ffc):''; // -> DD/MM/YYYY
   // Quién marcó: el vendedor elegido; si no, cada vendedor ve lo suyo (el admin ve de todos).
@@ -4544,7 +4713,8 @@ function clientesFiltrados(){
     var mv=!fv||cl.vendedor===fv;
     var me=!fe||(fe==='__VENC__'?(function(){if(estaFinalizado(cl))return false;var d=diasRestantes(cl.proximoContacto);return d!==null&&d<=0;})():fe==='__EMPRESA__'?esEmpresa(cl.nombre):est1De(cl)===fe);
     var mfc=!fechaSel||contactadoEseDia(cl,fechaSel,quien);
-    return mb&&mv&&me&&mfc;
+    var mcm=!fcm||(fcm==='__SIN__'?!campNombre(cl):campNombre(cl)===fcm);
+    return mb&&mv&&me&&mfc&&mcm;
   });
 }
 function ordenarClientes(lista){
@@ -4725,6 +4895,73 @@ function _creacionTS(cl){
 // Solo el DUEÑO (Jorge, usuario "admin") ve la columna de tiempo de atención.
 // Ni siquiera otros administradores la ven. Si el usuario cambiara, basta con
 // ajustar esta única función.
+// ═══════════════════════════════════════════════════════════
+// CAMPAÑAS DE META — qué anuncio trajo a cada cliente
+// El webhook guarda en cada lead: campana, campanaCodigo, adId y primerMensaje.
+// Aquí se resuelve el nombre con la lista de campañas (código, nombre e IDs de
+// anuncio) que se edita en Cotizar › Estadísticas › Campañas Meta. Así, al
+// cargar los IDs de anuncio, también se identifican los leads viejos que traen
+// el "Ad ID" escrito en las notas. La campaña sigue al cliente: sus
+// presupuestos y pedidos cuentan para esa campaña en el reporte.
+// ═══════════════════════════════════════════════════════════
+var CAMP_DEFECTO=[
+  {codigo:'PP1',nombre:'PIRAMIDE DE PARED NEGRA',adIds:[]},
+  {codigo:'RL1',nombre:'RACK LIVIANO',adIds:[]},
+  {codigo:'RP1',nombre:'RACK PESADO',adIds:[]},
+  {codigo:'PC1',nombre:'PIRAMIDE CENTRAL 32',adIds:[]},
+  {codigo:'IS1',nombre:'ISLA DE CONGELACION',adIds:[]},
+  {codigo:'CC1',nombre:'CARRITOS Y CESTAS',adIds:[]}
+];
+function campLista(){var l=Array.isArray(DB.campanasMeta)?DB.campanasMeta.filter(function(x){return x&&(x.codigo||x.nombre);}):[];return l.length?l:CAMP_DEFECTO;}
+function _campNorm(t){return String(t||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Z0-9]/g,'');}
+function campCodigoDeTexto(t){var m=String(t||'').toUpperCase().match(/\(\s*([A-Z]{1,4}\s?\d{1,3})\s*\)/);return m?m[1].replace(/\s/g,''):'';}
+function campAdIdDeTexto(t){var x=String(t||'');var m=x.match(/ad[\s_.-]*id\D{0,6}(\d{10,20})/i)||x.match(/anuncio\D{0,25}?(\d{12,20})/i)||x.match(/\b(120\d{12,17})\b/);return m?m[1]:'';}
+// Busca una campaña de la lista por código, por ID de anuncio o por nombre.
+function campBuscar(codigo,adId,nombre){
+  var l=campLista(),c=String(codigo||'').toUpperCase().trim(),a=String(adId||'').replace(/\D/g,''),n=_campNorm(nombre);
+  return (c&&l.find(function(x){return String(x.codigo||'').toUpperCase()===c;}))
+    ||(a&&l.find(function(x){return Array.isArray(x.adIds)&&x.adIds.some(function(i){return String(i).replace(/\D/g,'')===a;});}))
+    ||(n&&l.find(function(x){return _campNorm(x.nombre)===n;}))||null;
+}
+// {nombre,codigo} de la campaña que trajo al cliente, o null.
+function campanaDe(cl){
+  if(!cl)return null;
+  if(cl.campanaManual&&cl.campana)return {nombre:cl.campana,codigo:cl.campanaCodigo||''};
+  var e=campBuscar(cl.campanaCodigo,cl.adId,cl.campana);
+  if(e)return {nombre:e.nombre,codigo:e.codigo||''};
+  if(cl.campana)return {nombre:cl.campana,codigo:cl.campanaCodigo||''};
+  // Leads de antes del cambio: código o ID de anuncio escrito en notas / primer seguimiento del bot.
+  var txt=(cl.primerMensaje||'')+' '+(cl.notas||'')+' '+(cl.seguimientos||[]).slice(0,2).map(function(x){return (x&&x.texto)||'';}).join(' ');
+  e=campBuscar(campCodigoDeTexto(txt),campAdIdDeTexto(txt),'');
+  return e?{nombre:e.nombre,codigo:e.codigo||''}:null;
+}
+function campNombre(cl){var c=campanaDe(cl);return c?c.nombre:'';}
+function campTextoMeta(x){return 'Hola, quiero información de '+String(x.nombre||'').toLowerCase()+' ('+String(x.codigo||'').toUpperCase()+')';}
+// Ficha del cliente: llena el campo Campaña y la línea de detalle.
+function campLlenarFicha(cl){
+  var dl=document.getElementById('dl-camp');
+  if(dl)dl.innerHTML=campLista().map(function(x){return '<option value="'+esc(x.nombre)+'">'+esc(x.codigo||'')+'</option>';}).join('');
+  var inp=document.getElementById('c-campana');if(inp)inp.value=cl?campNombre(cl):'';
+  var inf=document.getElementById('c-camp-info');if(!inf)return;
+  var c=cl?campanaDe(cl):null,partes=[];
+  if(c&&c.codigo)partes.push('Código '+esc(c.codigo));
+  if(cl&&(cl.adNombre||cl.adTitulo))partes.push('Anuncio “'+esc(cl.adNombre||cl.adTitulo)+'”');
+  if(cl&&cl.adId)partes.push('ID de anuncio '+esc(cl.adId));
+  if(cl&&cl.campanaManual)partes.push('puesta a mano');
+  if(cl&&cl.ultimaCampana&&cl.ultimaCampana!==(c&&c.nombre))partes.push('volvió por '+esc(cl.ultimaCampana)+(cl.ultimaCampanaFecha?' el '+esc(cl.ultimaCampanaFecha):''));
+  var h=partes.join(' · ');
+  if(cl&&cl.primerMensaje)h+=(h?'<br>':'')+'Primer mensaje: “'+esc(String(cl.primerMensaje).substring(0,160))+'”';
+  if(cl&&Array.isArray(cl.leadCampos)&&cl.leadCampos.length&&esDuenoJorge())h+=(h?'<br>':'')+'Arizon mandó: '+esc(cl.leadCampos.join(', '));
+  inf.innerHTML=h;
+}
+// Al guardar la ficha: solo cambia si el usuario escribió algo distinto de lo que se veía.
+function campGuardarFicha(cl){
+  var inp=document.getElementById('c-campana');if(!inp||!cl)return;
+  var v=inp.value.trim().toUpperCase();
+  if(v===campNombre(cl))return;
+  var e=v?campBuscar(v,'',v):null;
+  cl.campana=e?e.nombre:v;cl.campanaCodigo=e?(e.codigo||''):'';cl.campanaManual=!!v;
+}
 function esDuenoJorge(){var s=SESSION||{};var u=(s.username||'').toLowerCase().trim();return u==='admin';}
 // Momento (timestamp) de un seguimiento a partir de su fecha (DD/MM/YYYY) y hora (HH:MM).
 function _segTS(sg){
@@ -4827,6 +5064,7 @@ function clienteCardHTML(cl){
   if(cl.producto)h+=chipCliente(cl.producto,'#fef3c7','#92400e');
   if(cl.tipoNegocio)h+=chipCliente(cl.tipoNegocio,'#f3e8ff','#7e22ce');
   if(cl.redSocial)h+=chipCliente(cl.redSocial,'#f3f4f6','#374151');
+  var _cmpC=campNombre(cl);if(_cmpC)h+=chipCliente('📢 '+_cmpC,'#ede9fe','#5b21b6');
   if(cl.estado2)h+=chipCliente(cl.estado2,'var(--ibg)','var(--info)');
   if(esPresupuestado(cl)&&!estaFinalizado(cl))h+=chipCliente('🔥🔥 Con presupuesto: el más potencial','#fee2e2','#991b1b');
   else if(cl.estado2==='POTENCIAL'&&potMotivoTxt(cl))h+=chipCliente('🔥 '+potMotivoTxt(cl),'#ffedd5','#9a3412');
@@ -4913,7 +5151,8 @@ function crmCampo(id,campo,valor){
       if(_dupc){toast('⚠️ Ese teléfono ya está registrado en: '+(_dupc.nombre||'otro cliente'),'err');filtrarVentas();return;}
     }
   }
-  if(['ciudad','producto','redSocial','tipoNegocio'].indexOf(campo)>=0)valor=String(valor||'').trim().toUpperCase();
+  if(['ciudad','producto','redSocial','tipoNegocio','campana'].indexOf(campo)>=0)valor=String(valor||'').trim().toUpperCase();
+  if(campo==='campana'){var _ce=valor?campBuscar(valor,'',valor):null;if(_ce)valor=_ce.nombre;cl.campanaCodigo=_ce?(_ce.codigo||''):'';cl.campanaManual=!!valor;}
   if(campo==='cantidadMuebles')valor=valor?parseInt(valor):'';
   cl[campo]=valor;
   cl.ultimaEdicion=fecha()+' '+hora();cl.editadoPor=SESSION.nombre;
@@ -4975,14 +5214,14 @@ function renderTablaCRM(el,lista){
   var vendArr=Object.keys(vends).sort();
   var EST2=['POTENCIAL','INTERESADO','PRESUPUESTO ENVIADO','EN NEGOCIACION','COMPRO','NO COMPRO'];
   var h='<div class="crm-wrap"><table class="crm" id="tabla-crm"><thead><tr>';
-  var _cols=['Nombre','Tel\u00E9fono','Vendedor','Estado 1','Estado 2','Seguimientos','Producto/Servicio','Ciudad','Red social','Tipo de negocio','Estatus/Objeci\u00F3n','Plan de acci\u00F3n','Cant.','Porqu\u00E9 compr\u00F3','Porqu\u00E9 NO compr\u00F3','\u00DAlt. contacto','Pr\u00F3x. contacto','Notas','Visit\u00F3 oficina','Presupuesto','Pedido'];
+  var _cols=['Nombre','Tel\u00E9fono','Vendedor','Estado 1','Estado 2','Seguimientos','Producto/Servicio','Ciudad','Red social','Campa\u00F1a','Tipo de negocio','Estatus/Objeci\u00F3n','Plan de acci\u00F3n','Cant.','Porqu\u00E9 compr\u00F3','Porqu\u00E9 NO compr\u00F3','\u00DAlt. contacto','Pr\u00F3x. contacto','Notas','Visit\u00F3 oficina','Presupuesto','Pedido'];
   if(esDuenoJorge())_cols.push('\u23F1 Atenci\u00F3n');
   _cols.forEach(function(t,i){
     h+='<th'+(i===0?' class="colfija"':'')+'>'+t+'</th>';
   });
   h+='</tr></thead><tbody>';
   // Fila de alta rapida, como la fila "Nuevo" de Notion
-  h+='<tr><td class="colfija" style="background:var(--ibg)"><input id="crm-nuevo" placeholder="+ Nuevo cliente (Enter)" onkeydown="if(event.key===\'Enter\')crmQuickAdd(this)"></td><td colspan="'+(esDuenoJorge()?21:20)+'" style="padding:8px 10px;font-size:11px;color:var(--muted);background:var(--ibg)">Escribe el nombre, presiona Enter y llena las casillas directamente \u2014 los cambios se guardan solos. Toca \uD83D\uDCC2 para abrir la ficha y los seguimientos.</td></tr>';
+  h+='<tr><td class="colfija" style="background:var(--ibg)"><input id="crm-nuevo" placeholder="+ Nuevo cliente (Enter)" onkeydown="if(event.key===\'Enter\')crmQuickAdd(this)"></td><td colspan="'+(esDuenoJorge()?22:21)+'" style="padding:8px 10px;font-size:11px;color:var(--muted);background:var(--ibg)">Escribe el nombre, presiona Enter y llena las casillas directamente \u2014 los cambios se guardan solos. Toca \uD83D\uDCC2 para abrir la ficha y los seguimientos.</td></tr>';
   var _total=lista.length;lista=lista.slice(0,CRM_TABLA_MAX);
   lista.forEach(function(cl){
     var id=cl.id;
@@ -4996,6 +5235,7 @@ function renderTablaCRM(el,lista){
     h+='<td>'+celdaInput(id,'producto',cl.producto)+'</td>';
     h+='<td>'+celdaInput(id,'ciudad',cl.ciudad)+'</td>';
     h+='<td>'+celdaInput(id,'redSocial',cl.redSocial)+'</td>';
+    h+='<td style="min-width:150px">'+celdaInput(id,'campana',campNombre(cl))+'</td>';
     h+='<td>'+celdaInput(id,'tipoNegocio',cl.tipoNegocio)+'</td>';
     h+='<td style="min-width:170px">'+celdaInput(id,'estatusObjecion',cl.estatusObjecion)+'</td>';
     h+='<td style="min-width:170px">'+celdaPlan(id,cl.planAccion)+'</td>';
@@ -5101,6 +5341,7 @@ function abrirCliente(id,focoSeguimiento){
   document.getElementById('c-cantidad').value=cl?(cl.cantidadMuebles||''):'';
   document.getElementById('c-red').value=cl?(cl.redSocial||''):'';
   document.getElementById('c-tipo').value=cl?(cl.tipoNegocio||''):'';
+  campLlenarFicha(cl);
   document.getElementById('c-est1').value=cl?(cl.estado1||'SIN CONTACTAR'):'SIN CONTACTAR';
   document.getElementById('c-est2').value=cl?(cl.estado2||''):'';
   document.getElementById('c-pot-motivo').value=cl?(cl.potencialMotivo||''):'';
@@ -5166,6 +5407,7 @@ async function guardarCliente(){
   cl.cantidadMuebles=document.getElementById('c-cantidad').value?parseInt(document.getElementById('c-cantidad').value):'';
   cl.redSocial=document.getElementById('c-red').value.trim().toUpperCase();
   cl.tipoNegocio=document.getElementById('c-tipo').value.trim().toUpperCase();
+  campGuardarFicha(cl);
   cl.estado1=document.getElementById('c-est1').value;
   cl.estado2=document.getElementById('c-est2').value;
   cl.ultimoContacto=inputFecha(document.getElementById('c-ultimo').value);
@@ -5229,10 +5471,10 @@ async function agregarSeguimiento(){
   if(potPareceTexto(cl,texto))fichaPotencial();   // la ficha ya esta abierta: solo queda elegir el motivo
 }
 function exportarClientesCSV(){
-  var rows=[['Nombre','Telefono','Vendedor','Producto/Servicio','Ciudad','Red social','Tipo de negocio','Estado 1','Estado 2','Estatus/Objecion','Plan de accion','Cant. muebles','Porque compro','Porque no compro','Ultimo contacto','Proximo contacto','Notas','Seguimientos']];
+  var rows=[['Nombre','Telefono','Vendedor','Producto/Servicio','Ciudad','Red social','Tipo de negocio','Estado 1','Estado 2','Estatus/Objecion','Plan de accion','Cant. muebles','Porque compro','Porque no compro','Ultimo contacto','Proximo contacto','Notas','Seguimientos','Campana','Fecha de entrada']];
   getClientes().forEach(function(cl){
     var segs=(cl.seguimientos||[]).map(function(s){return s.fecha+' '+(s.texto||'');}).join(' | ');
-    rows.push([cl.nombre||'',cl.telefono||'',cl.vendedor||'',cl.producto||'',cl.ciudad||'',cl.redSocial||'',cl.tipoNegocio||'',est1De(cl),cl.estado2||'',cl.estatusObjecion||'',cl.planAccion||'',cl.cantidadMuebles||'',cl.porqueCompro||'',cl.porqueNoCompro||'',cl.ultimoContacto||'',cl.proximoContacto||'',cl.notas||'',segs]);
+    rows.push([cl.nombre||'',cl.telefono||'',cl.vendedor||'',cl.producto||'',cl.ciudad||'',cl.redSocial||'',cl.tipoNegocio||'',est1De(cl),cl.estado2||'',cl.estatusObjecion||'',cl.planAccion||'',cl.cantidadMuebles||'',cl.porqueCompro||'',cl.porqueNoCompro||'',cl.ultimoContacto||'',cl.proximoContacto||'',cl.notas||'',segs,campNombre(cl),cl.fechaCreacion||'']);
   });
   var csv=rows.map(function(r){return r.map(function(x){return '"'+String(x).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
   var a=document.createElement('a');a.href='data:text/csv;charset=utf-8,\uFEFF'+encodeURIComponent(csv);a.download='clientes_veoyoca_'+fecha().replace(/\//g,'-')+'.csv';a.click();
@@ -8906,6 +9148,7 @@ async function cargarDatos(){
     DB.cotizacionesBot=d.cotizacionesBot||[];
     DB.abonosCola=d.abonosCola||[];
     DB.ordenesPendientes=d.ordenesPendientes||[];
+    DB.campanasMeta=d.campanasMeta||[];
     _servidorLeido=true;
   }
   // Huella de partida: a partir de aqui solo se manda lo que cambie aqui.
@@ -8964,6 +9207,7 @@ function _aplicarSnap(d){
     else if(k==='botProductos')DB.botProductos=d.botProductos||{};
     else if(k==='fotosPrecios')DB.fotosPrecios=d.fotosPrecios||{};
     else if(k==='ordenesPendientes')DB.ordenesPendientes=d.ordenesPendientes||[];
+    else if(k==='campanasMeta')DB.campanasMeta=d.campanasMeta||[];
     _campoHuella[k]=(k==='bitacora')?JSON.stringify(DB.bitacora.slice(-500)):JSON.stringify(_campoValor(k));
   });
   // Solo-lectura en la app (lo escribe el webhook): cotizaciones del bot para la estadística.
