@@ -1374,7 +1374,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v139 · Campaña de Meta de cada cliente + reporte por campaña con gasto de Meta';
+var APP_VERSION='v140 · Campañas Meta: contactos nuevos, costo por contacto y top diario con recomendación';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2488,6 +2488,33 @@ function campMetaGasto(clave,desde,hasta){
   }).catch(function(e){CAMP_META[clave]={estado:'error',filas:[],error:'sin conexión con el servidor',ts:Date.now()};campRefrescar();});
   return CAMP_META[clave];
 }
+// Resumen diario que arma el servidor a las 12 pm (top de campañas con recomendación).
+var CAMP_RES=null;
+function campResumen(nuevo){
+  if(!nuevo&&CAMP_RES&&(CAMP_RES.estado==='cargando'||Date.now()-(CAMP_RES.ts||0)<10*60*1000))return CAMP_RES;
+  CAMP_RES={estado:'cargando',ts:Date.now(),d:CAMP_RES&&CAMP_RES.d};
+  fetch(VEO_API+'/resumen-campanas'+(nuevo?'?nuevo=1':'')).then(function(r){return r.json();}).then(function(d){
+    CAMP_RES=d&&d.ok?{estado:'ok',d:d,ts:Date.now()}:{estado:'error',error:(d&&d.error)||'sin respuesta',ts:Date.now()};campRefrescar();
+  }).catch(function(){CAMP_RES={estado:'error',error:'sin conexión con el servidor',ts:Date.now()};campRefrescar();});
+  return CAMP_RES;
+}
+function campResumenHTML(){
+  var r=campResumen(false);
+  var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-size:14px;font-weight:700">🏆 Top de campañas, últimos 7 días</div><button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="campResumen(true);campRefrescar()">↻ Actualizar</button></div>';
+  if(!r.d){h+='<div style="font-size:12px;color:'+(r.estado==='error'?'#b45309':'var(--muted)')+'">'+(r.estado==='error'?'No se pudo armar el resumen ('+esc(r.error)+').':'Armando el resumen…')+'</div></div>';return h;}
+  var d=r.d,t=d.total||{},col={bien:'#16a34a',ojo:'#b45309',mal:'#dc2626'},ico={bien:'✅',ojo:'⚠️',mal:'🔴'};
+  var dm=function(y){var p=String(y||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';};
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Del '+dm(d.desde)+' al '+dm(d.hasta)+'. Gasto $'+fmtMoney(t.gasto)+' · '+(t.contactos||0)+' contactos nuevos'+(t.contactos?' · $'+fmtMoney(t.gasto/t.contactos)+' por contacto':'')+' · '+(t.prospectos||0)+' prospectos reales · '+(t.ventas||0)+(t.ventas===1?' venta':' ventas')+(t.ventas?' · $'+fmtMoney(t.gasto/t.ventas)+' por venta':'')+'. Te llega también por WhatsApp cada día a las 12 pm.</div>';
+  (d.campanas||[]).forEach(function(c,i){
+    var rc=c.rec||{};
+    h+='<div style="padding:8px 0;border-top:1px solid #eee;font-size:12px"><b>'+(i+1)+'. '+esc(c.nombre)+'</b>: '+(c.contactos?'$'+fmtMoney(c.cpc)+' por contacto ('+c.contactos+' con $'+fmtMoney(c.gasto)+')':'$'+fmtMoney(c.gasto)+' sin contactos')
+      +' · prospectos '+(c.prospectos||0)+' · ventas '+(c.ventas||0)+(c.monto?' ($'+fmtMoney(c.monto)+')':'')
+      +'<div style="color:'+(col[rc.tono]||'inherit')+';margin-top:2px">'+(ico[rc.tono]||'')+' '+esc(rc.texto||'')+'</div></div>';
+  });
+  if(!(d.campanas||[]).length)h+='<div style="font-size:12px;color:var(--muted)">No hubo gasto en Meta en esos días.</div>';
+  return h+'</div>';
+}
 function campRefrescar(){var el=document.getElementById('camp-panel');if(el)el.innerHTML=campPanelHTML();}
 function campPer(v){CAMP_PER=v;campRefrescar();}
 function campVend(v){CAMP_VEND=v;campRefrescar();}
@@ -2559,11 +2586,11 @@ function campPanelHTML(){
   var cls=CAMP_VEND?todos.filter(function(cl){return (cl.vendedor||'Sin asignar')===CAMP_VEND;}):todos;
   var mapaPed={};(DB.pedidos||[]).forEach(function(p){if(p.estatus==='ANULADO')return;var n=_statNroP(p.numero);var m=parseFloat(p.monto||0);if(n&&m>0)mapaPed[n]=m;});
   var lista=campLista(),filas={},orden=[];
-  lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0};orden.push(x.nombre);});
+  lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0};orden.push(x.nombre);});
   var SIN='SIN CAMPAÑA';
   cls.forEach(function(cl){
     var nom=campNombre(cl)||SIN;
-    if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0};orden.push(nom);}
+    if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0};orden.push(nom);}
     var f=filas[nom];f.n++;
     if(cl.adId)f.ads[String(cl.adId)]=1;if(cl.campaignId)f.camps[String(cl.campaignId)]=1;
     if(campEsProspecto(cl))f.pro++;
@@ -2579,17 +2606,19 @@ function campPanelHTML(){
       for(var i=0;i<orden.length&&!f;i++){var x=filas[orden[i]];if(x.nombre!==SIN&&(x.ads[m.adId]||(x.ent&&(x.ent.adIds||[]).indexOf(m.adId)>=0)))f=x;}
       for(var j=0;j<orden.length&&!f;j++){var y=filas[orden[j]];if(y.nombre!==SIN&&m.campaignId&&y.camps[m.campaignId])f=y;}
       for(var k=0;k<orden.length&&!f;k++){var z=filas[orden[k]];if(z.nombre!==SIN&&_campNorm(z.nombre)===_campNorm(m.campanaNombre))f=z;}
-      if(!f){var nm=String(m.campanaNombre||'CAMPAÑA '+m.campaignId).toUpperCase();if(!filas[nm]){filas[nm]={nombre:nm,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,soloMeta:true};orden.push(nm);}f=filas[nm];}
-      f.mg+=parseFloat(m.gasto)||0;
+      if(!f){var nm=String(m.campanaNombre||'CAMPAÑA '+m.campaignId).toUpperCase();if(!filas[nm]){filas[nm]={nombre:nm,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0,soloMeta:true};orden.push(nm);}f=filas[nm];}
+      f.mg+=parseFloat(m.gasto)||0;f.mc+=parseInt(m.contactos,10)||0;f.mv+=parseInt(m.conversaciones,10)||0;
     });
   }
   var arr=orden.map(function(k){return filas[k];}).filter(function(f){return f.n>0||f.mg>0||(f.ent&&!hayMeta);});
-  arr.sort(function(a,b){if(a.nombre===SIN)return 1;if(b.nombre===SIN)return -1;return b.ven-a.ven||b.pro-a.pro||b.n-a.n||b.mg-a.mg;});
+  arr.sort(function(a,b){if(a.nombre===SIN)return 1;if(b.nombre===SIN)return -1;
+    if(hayMeta){var ca=a.mc?a.mg/a.mc:0,cb=b.mc?b.mg/b.mc:0;if(!ca!==!cb)return ca?-1:1;if(ca&&cb&&ca!==cb)return ca-cb;}
+    return b.ven-a.ven||b.pro-a.pro||b.n-a.n||b.mg-a.mg;});
   var puedeGasto=!CAMP_VEND&&(!!wk||hayMeta);
   var mon=(meta&&meta.moneda&&meta.moneda!=='USD')?' '+meta.moneda:' $';
-  var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0};
+  var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0,mc:0,mv:0,mg:0};
   var th='padding:6px 4px;text-align:right;white-space:nowrap';
-  var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  var h=campResumenHTML()+'<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
   h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">📢 Campañas de Meta — '+esc(titulo)+'</div>';
   var mEst=CAMP_VEND?'El gasto de Meta se ve con todos los vendedores.':!meta?'':meta.estado==='cargando'?'Trayendo el gasto de Meta…':meta.estado==='error'?'No se pudo traer el gasto de Meta ('+meta.error+'). Puedes escribirlo a mano viendo una semana.':'Gasto traído de Meta para este periodo.';
   if(mEst)h+='<div style="font-size:11px;color:'+(meta&&meta.estado==='error'?'#b45309':'#64748b')+';margin-bottom:4px">'+esc(mEst)+'</div>';
@@ -2602,12 +2631,12 @@ function campPanelHTML(){
   h+='</select></div>';
   h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:640px"><thead><tr style="text-align:left;border-bottom:2px solid #111">'
     +'<th style="padding:6px 4px">Campaña</th><th style="'+th+'">Leads</th><th style="'+th+'">Prospectos reales</th><th style="'+th+'">Presupuestos</th><th style="'+th+'">Ventas</th><th style="'+th+'">Monto vendido</th><th style="'+th+'">Cierre</th>'
-    +(puedeGasto?'<th style="'+th+'">Gasto Meta'+esc(mon)+'</th><th style="'+th+'">$ por prospecto</th><th style="'+th+'">$ por venta</th>':'')+'</tr></thead><tbody>';
+    +(hayMeta?'<th style="'+th+'">Conversaciones</th><th style="'+th+'">Contactos nuevos</th><th style="'+th+'">$ por contacto</th>':'')+(puedeGasto?'<th style="'+th+'">Gasto Meta'+esc(mon)+'</th><th style="'+th+'">$ por prospecto</th><th style="'+th+'">$ por venta</th>':'')+'</tr></thead><tbody>';
   arr.forEach(function(f){
     var _eg=f.ent||(DB.campanasMeta||[]).find(function(x){return _campNorm(x.nombre)===_campNorm(f.nombre);});
     var gMan=(wk&&_eg&&_eg.gastos&&_eg.gastos[wk])||0;
     var g=!puedeGasto?0:(f.mg>0?Math.round(f.mg*100)/100:gMan);
-    tot.n+=f.n;tot.pro+=f.pro;tot.pre+=f.pre;tot.ven+=f.ven;tot.monto+=f.monto;tot.gasto+=g;
+    tot.n+=f.n;tot.pro+=f.pro;tot.pre+=f.pre;tot.ven+=f.ven;tot.monto+=f.monto;tot.gasto+=g;tot.mc+=f.mc;tot.mv+=f.mv;tot.mg+=f.mg;
     var sin=f.nombre===SIN;
     h+='<tr style="border-bottom:1px solid #eee'+(sin?';color:var(--muted)':'')+'"><td style="padding:6px 4px;font-weight:600">'+esc(f.nombre)+(f.codigo?' <span style="font-size:10px;color:#7c3aed">('+esc(f.codigo)+')</span>':'')+'</td>'
       +'<td style="'+th+'">'+f.n+'</td>'
@@ -2616,6 +2645,7 @@ function campPanelHTML(){
       +'<td style="'+th+';font-weight:700;color:#16a34a">'+f.ven+'</td>'
       +'<td style="'+th+'">$'+fmtMoney(f.monto)+'</td>'
       +'<td style="'+th+';font-weight:700;color:#7c3aed">'+_statPct(f.ven,f.n)+'</td>';
+    if(hayMeta)h+='<td style="'+th+'">'+(f.mv||'—')+'</td><td style="'+th+'">'+(f.mc||'—')+'</td><td style="'+th+';font-weight:700">'+(f.mc?'$'+fmtMoney(f.mg/f.mc):(f.mg?'sin contactos':'—'))+'</td>';
     if(puedeGasto){
       if(f.mg>0)h+='<td style="'+th+'" title="Traído de Meta">$'+fmtMoney(g)+'</td>';
       else if(!sin&&wk)h+='<td style="'+th+'"><input type="number" step="0.01" min="0" value="'+(g||'')+'" placeholder="0" data-camp="'+esc(f.nombre)+'" onchange="campGastoGuardar(this.getAttribute(\'data-camp\'),\''+wk+'\',this.value)" style="width:80px;padding:4px;border:1px solid #d1d5db;border-radius:6px;text-align:right"></td>';
@@ -2625,12 +2655,13 @@ function campPanelHTML(){
     h+='</tr>';
   });
   h+='<tr style="border-top:2px solid #111;font-weight:800"><td style="padding:6px 4px">Total</td><td style="'+th+'">'+tot.n+'</td><td style="'+th+'">'+tot.pro+'</td><td style="'+th+'">'+tot.pre+'</td><td style="'+th+'">'+tot.ven+'</td><td style="'+th+'">$'+fmtMoney(tot.monto)+'</td><td style="'+th+'">'+_statPct(tot.ven,tot.n)+'</td>'
+    +(hayMeta?'<td style="'+th+'">'+tot.mv+'</td><td style="'+th+'">'+tot.mc+'</td><td style="'+th+'">'+(tot.mc?'$'+fmtMoney(tot.mg/tot.mc):'—')+'</td>':'')
     +(puedeGasto?'<td style="'+th+'">$'+fmtMoney(tot.gasto)+'</td><td style="'+th+'">'+(tot.gasto&&tot.pro?'$'+fmtMoney(tot.gasto/tot.pro):'—')+'</td><td style="'+th+'">'+(tot.gasto&&tot.ven?'$'+fmtMoney(tot.gasto/tot.ven):'—')+'</td>':'')+'</tr>';
   h+='</tbody></table>';
   h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px;line-height:1.5">'
     +'<b>Prospecto real:</b> respondió y mostró interés (Potencial, Interesado, A cotizar, con presupuesto, en negociación o compró). '
     +'<b>Ventas:</b> clientes en CERRADO o Compró. <b>Monto vendido:</b> base imponible de sus pedidos. <b>Cierre:</b> ventas ÷ leads. '
-    +(hayMeta?'<b>Gasto Meta:</b> lo gastado en Meta en ese periodo, sumado por anuncio. Si una campaña no aparece en Meta, puedes escribirlo a mano viendo una semana. ':puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se ve con todos los vendedores. ')
+    +(hayMeta?'<b>Contactos nuevos:</b> personas que escribieron por primera vez desde el anuncio, según Meta; la tabla va del menor al mayor costo por contacto. <b>Gasto Meta:</b> lo gastado en Meta en ese periodo, sumado por anuncio. Si una campaña no aparece en Meta, puedes escribirlo a mano viendo una semana. ':puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se ve con todos los vendedores. ')
     +'<b>Sin campaña:</b> leads que no traen el código ni un ID de anuncio cargado abajo.</div>';
   h+='</div>';
   // ── Lista de campañas (códigos, nombres e IDs de anuncio)
