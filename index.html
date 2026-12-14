@@ -1374,7 +1374,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v139 · Campaña de Meta de cada cliente + reporte por campaña';
+var APP_VERSION='v139 · Campaña de Meta de cada cliente + reporte por campaña con gasto de Meta';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2474,6 +2474,20 @@ var CAMP_EDIT=null;   // copia de la lista mientras se edita
 function _campLunes(ts){var d=new Date(ts);var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());var dw=x.getDay();x.setDate(x.getDate()+(dw===0?-6:1-dw));return x;}
 function _campKey(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 function _campDM(d){return ('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2);}
+// Gasto real en Meta (lo trae el servidor con su token; aquí nunca hay token).
+var CAMP_META={};   // clave de periodo -> {estado:'cargando'|'ok'|'error', filas:[], moneda:'', error:''}
+function campMetaGasto(clave,desde,hasta){
+  var c=CAMP_META[clave];
+  if(c&&(c.estado==='cargando'||(c.ts&&Date.now()-c.ts<10*60*1000)))return c;
+  var prev=c;CAMP_META[clave]={estado:'cargando',filas:(prev&&prev.filas)||[],moneda:(prev&&prev.moneda)||''};
+  var q=clave==='TODO'?'todo=1':'desde='+desde+'&hasta='+hasta;
+  fetch(VEO_API+'/meta-gasto?'+q).then(function(r){return r.json();}).then(function(d){
+    if(d&&d.ok)CAMP_META[clave]={estado:'ok',filas:d.filas||[],moneda:d.moneda||'',ts:Date.now()};
+    else CAMP_META[clave]={estado:'error',filas:[],error:(d&&d.error)||'sin respuesta',ts:Date.now()};
+    campRefrescar();
+  }).catch(function(e){CAMP_META[clave]={estado:'error',filas:[],error:'sin conexión con el servidor',ts:Date.now()};campRefrescar();});
+  return CAMP_META[clave];
+}
 function campRefrescar(){var el=document.getElementById('camp-panel');if(el)el.innerHTML=campPanelHTML();}
 function campPer(v){CAMP_PER=v;campRefrescar();}
 function campVend(v){CAMP_VEND=v;campRefrescar();}
@@ -2537,28 +2551,48 @@ function campPanelHTML(){
   if(per==='TODO'){titulo='todo el historial';}
   else if(per==='4S'){var i4=new Date(hoyL.getTime());i4.setDate(i4.getDate()-21);iniTS=i4.getTime();titulo='últimas 4 semanas';}
   else{var sel=semanas.find(function(x){return _campKey(x)===per;})||hoyL;iniTS=sel.getTime();var fin=new Date(sel.getTime());fin.setDate(fin.getDate()+7);finTS=fin.getTime();wk=_campKey(sel);var ult=new Date(fin.getTime()-86400000);titulo='semana '+_campDM(sel)+' – '+_campDM(ult);}
+  var _hoyK=_campKey(new Date()),mDesde='',mHasta='',mClave='TODO';
+  if(per!=='TODO'){mDesde=_campKey(new Date(iniTS));mHasta=finTS===Infinity?_hoyK:_campKey(new Date(finTS-86400000));if(mHasta>_hoyK)mHasta=_hoyK;mClave=mDesde+'_'+mHasta;}
+  var meta=(!CAMP_VEND&&mDesde<=_hoyK)?campMetaGasto(mClave,mDesde,mHasta):null;
   var todos=getClientes().filter(function(cl){var t=_creacionTS(cl);return t&&t>=iniTS&&t<finTS;});
   var vends={};todos.forEach(function(cl){vends[cl.vendedor||'Sin asignar']=1;});
   var cls=CAMP_VEND?todos.filter(function(cl){return (cl.vendedor||'Sin asignar')===CAMP_VEND;}):todos;
   var mapaPed={};(DB.pedidos||[]).forEach(function(p){if(p.estatus==='ANULADO')return;var n=_statNroP(p.numero);var m=parseFloat(p.monto||0);if(n&&m>0)mapaPed[n]=m;});
   var lista=campLista(),filas={},orden=[];
-  lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0};orden.push(x.nombre);});
+  lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0};orden.push(x.nombre);});
   var SIN='SIN CAMPAÑA';
   cls.forEach(function(cl){
     var nom=campNombre(cl)||SIN;
-    if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0};orden.push(nom);}
+    if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0};orden.push(nom);}
     var f=filas[nom];f.n++;
+    if(cl.adId)f.ads[String(cl.adId)]=1;if(cl.campaignId)f.camps[String(cl.campaignId)]=1;
     if(campEsProspecto(cl))f.pro++;
     if(campTienePresu(cl))f.pre++;
     if(_statCerrado(cl)){f.ven++;f.monto+=campMontoCliente(cl,mapaPed);}
   });
-  var arr=orden.map(function(k){return filas[k];}).filter(function(f){return f.n>0||f.ent;});
-  arr.sort(function(a,b){if(a.nombre===SIN)return 1;if(b.nombre===SIN)return -1;return b.ven-a.ven||b.pro-a.pro||b.n-a.n;});
-  var puedeGasto=!!wk&&!CAMP_VEND;
+  // Gasto de Meta: cada anuncio con gasto va a la fila de su anuncio, de su campaña o de su nombre.
+  // Lo que no calza con ninguna fila sale como fila propia (gastó y no trajo leads a la app).
+  var hayMeta=!!(meta&&meta.estado==='ok');
+  if(meta&&meta.filas&&meta.filas.length){
+    meta.filas.forEach(function(m){
+      var f=null;
+      for(var i=0;i<orden.length&&!f;i++){var x=filas[orden[i]];if(x.nombre!==SIN&&(x.ads[m.adId]||(x.ent&&(x.ent.adIds||[]).indexOf(m.adId)>=0)))f=x;}
+      for(var j=0;j<orden.length&&!f;j++){var y=filas[orden[j]];if(y.nombre!==SIN&&m.campaignId&&y.camps[m.campaignId])f=y;}
+      for(var k=0;k<orden.length&&!f;k++){var z=filas[orden[k]];if(z.nombre!==SIN&&_campNorm(z.nombre)===_campNorm(m.campanaNombre))f=z;}
+      if(!f){var nm=String(m.campanaNombre||'CAMPAÑA '+m.campaignId).toUpperCase();if(!filas[nm]){filas[nm]={nombre:nm,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,soloMeta:true};orden.push(nm);}f=filas[nm];}
+      f.mg+=parseFloat(m.gasto)||0;
+    });
+  }
+  var arr=orden.map(function(k){return filas[k];}).filter(function(f){return f.n>0||f.mg>0||(f.ent&&!hayMeta);});
+  arr.sort(function(a,b){if(a.nombre===SIN)return 1;if(b.nombre===SIN)return -1;return b.ven-a.ven||b.pro-a.pro||b.n-a.n||b.mg-a.mg;});
+  var puedeGasto=!CAMP_VEND&&(!!wk||hayMeta);
+  var mon=(meta&&meta.moneda&&meta.moneda!=='USD')?' '+meta.moneda:' $';
   var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0};
   var th='padding:6px 4px;text-align:right;white-space:nowrap';
   var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
   h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">📢 Campañas de Meta — '+esc(titulo)+'</div>';
+  var mEst=CAMP_VEND?'El gasto de Meta se ve con todos los vendedores.':!meta?'':meta.estado==='cargando'?'Trayendo el gasto de Meta…':meta.estado==='error'?'No se pudo traer el gasto de Meta ('+meta.error+'). Puedes escribirlo a mano viendo una semana.':'Gasto traído de Meta para este periodo.';
+  if(mEst)h+='<div style="font-size:11px;color:'+(meta&&meta.estado==='error'?'#b45309':'#64748b')+';margin-bottom:4px">'+esc(mEst)+'</div>';
   h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Qué anuncio trae prospectos de verdad y cuál cierra ventas. Cada cliente cuenta en la semana en que entró a la app, aunque compre después.</div>';
   h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><select onchange="campPer(this.value)" style="padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:13px">';
   semanas.forEach(function(x,i){var k=_campKey(x),fin=new Date(x.getTime()+6*86400000);h+='<option value="'+k+'"'+(per===k?' selected':'')+'>'+(i===0?'Esta semana':i===1?'Semana pasada':'Semana')+' '+_campDM(x)+' – '+_campDM(fin)+'</option>';});
@@ -2568,10 +2602,11 @@ function campPanelHTML(){
   h+='</select></div>';
   h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:640px"><thead><tr style="text-align:left;border-bottom:2px solid #111">'
     +'<th style="padding:6px 4px">Campaña</th><th style="'+th+'">Leads</th><th style="'+th+'">Prospectos reales</th><th style="'+th+'">Presupuestos</th><th style="'+th+'">Ventas</th><th style="'+th+'">Monto vendido</th><th style="'+th+'">Cierre</th>'
-    +(puedeGasto?'<th style="'+th+'">Gasto Meta $</th><th style="'+th+'">$ por prospecto</th><th style="'+th+'">$ por venta</th>':'')+'</tr></thead><tbody>';
+    +(puedeGasto?'<th style="'+th+'">Gasto Meta'+esc(mon)+'</th><th style="'+th+'">$ por prospecto</th><th style="'+th+'">$ por venta</th>':'')+'</tr></thead><tbody>';
   arr.forEach(function(f){
     var _eg=f.ent||(DB.campanasMeta||[]).find(function(x){return _campNorm(x.nombre)===_campNorm(f.nombre);});
-    var g=(puedeGasto&&_eg&&_eg.gastos&&_eg.gastos[wk])||0;
+    var gMan=(wk&&_eg&&_eg.gastos&&_eg.gastos[wk])||0;
+    var g=!puedeGasto?0:(f.mg>0?Math.round(f.mg*100)/100:gMan);
     tot.n+=f.n;tot.pro+=f.pro;tot.pre+=f.pre;tot.ven+=f.ven;tot.monto+=f.monto;tot.gasto+=g;
     var sin=f.nombre===SIN;
     h+='<tr style="border-bottom:1px solid #eee'+(sin?';color:var(--muted)':'')+'"><td style="padding:6px 4px;font-weight:600">'+esc(f.nombre)+(f.codigo?' <span style="font-size:10px;color:#7c3aed">('+esc(f.codigo)+')</span>':'')+'</td>'
@@ -2582,7 +2617,8 @@ function campPanelHTML(){
       +'<td style="'+th+'">$'+fmtMoney(f.monto)+'</td>'
       +'<td style="'+th+';font-weight:700;color:#7c3aed">'+_statPct(f.ven,f.n)+'</td>';
     if(puedeGasto){
-      if(!sin)h+='<td style="'+th+'"><input type="number" step="0.01" min="0" value="'+(g||'')+'" placeholder="0" data-camp="'+esc(f.nombre)+'" onchange="campGastoGuardar(this.getAttribute(\'data-camp\'),\''+wk+'\',this.value)" style="width:80px;padding:4px;border:1px solid #d1d5db;border-radius:6px;text-align:right"></td>';
+      if(f.mg>0)h+='<td style="'+th+'" title="Traído de Meta">$'+fmtMoney(g)+'</td>';
+      else if(!sin&&wk)h+='<td style="'+th+'"><input type="number" step="0.01" min="0" value="'+(g||'')+'" placeholder="0" data-camp="'+esc(f.nombre)+'" onchange="campGastoGuardar(this.getAttribute(\'data-camp\'),\''+wk+'\',this.value)" style="width:80px;padding:4px;border:1px solid #d1d5db;border-radius:6px;text-align:right"></td>';
       else h+='<td style="'+th+'">—</td>';
       h+='<td style="'+th+'">'+(g&&f.pro?'$'+fmtMoney(g/f.pro):'—')+'</td><td style="'+th+'">'+(g&&f.ven?'$'+fmtMoney(g/f.ven):'—')+'</td>';
     }
@@ -2594,7 +2630,7 @@ function campPanelHTML(){
   h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px;line-height:1.5">'
     +'<b>Prospecto real:</b> respondió y mostró interés (Potencial, Interesado, A cotizar, con presupuesto, en negociación o compró). '
     +'<b>Ventas:</b> clientes en CERRADO o Compró. <b>Monto vendido:</b> base imponible de sus pedidos. <b>Cierre:</b> ventas ÷ leads. '
-    +(puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se carga viendo una sola semana con todos los vendedores. ')
+    +(hayMeta?'<b>Gasto Meta:</b> lo gastado en Meta en ese periodo, sumado por anuncio. Si una campaña no aparece en Meta, puedes escribirlo a mano viendo una semana. ':puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se ve con todos los vendedores. ')
     +'<b>Sin campaña:</b> leads que no traen el código ni un ID de anuncio cargado abajo.</div>';
   h+='</div>';
   // ── Lista de campañas (códigos, nombres e IDs de anuncio)
@@ -4946,6 +4982,7 @@ function campLlenarFicha(cl){
   var c=cl?campanaDe(cl):null,partes=[];
   if(c&&c.codigo)partes.push('Código '+esc(c.codigo));
   if(cl&&(cl.adNombre||cl.adTitulo))partes.push('Anuncio “'+esc(cl.adNombre||cl.adTitulo)+'”');
+  if(cl&&cl.conjunto)partes.push('Conjunto “'+esc(cl.conjunto)+'”');
   if(cl&&cl.adId)partes.push('ID de anuncio '+esc(cl.adId));
   if(cl&&cl.campanaManual)partes.push('puesta a mano');
   if(cl&&cl.ultimaCampana&&cl.ultimaCampana!==(c&&c.nombre))partes.push('volvió por '+esc(cl.ultimaCampana)+(cl.ultimaCampanaFecha?' el '+esc(cl.ultimaCampanaFecha):''));
