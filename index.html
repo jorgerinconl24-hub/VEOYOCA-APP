@@ -1374,7 +1374,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v140 · Campañas Meta: contactos nuevos, costo por contacto y top diario con recomendación';
+var APP_VERSION='v141 · Campaña de cada lead por la frase del primer mensaje de Arizon';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2553,17 +2553,21 @@ function campEditLeer(){
     if(c)x.codigo=c.value.trim().toUpperCase().replace(/\s/g,'');
     if(n)x.nombre=n.value.trim().toUpperCase();
     if(a)x.adIds=a.value.split(/[^0-9]+/).filter(function(t){return t.length>=8;});
+    var f=document.getElementById('camp-f-'+i);
+    if(f)x.frases=f.value.split(/[|\n]/).map(function(t){return t.trim();}).filter(function(t){return _campNorm(t).length>=8;});
   });
 }
 function campEditar(){CAMP_EDIT=JSON.parse(JSON.stringify(campLista()));campRefrescar();}
-function campAgregar(){campEditLeer();CAMP_EDIT.push({codigo:'',nombre:'',adIds:[]});campRefrescar();}
+function campAgregar(){campEditLeer();CAMP_EDIT.push({codigo:'',nombre:'',adIds:[],frases:[]});campRefrescar();}
 function campQuitar(i){campEditLeer();CAMP_EDIT.splice(i,1);campRefrescar();}
 function campCancelar(){CAMP_EDIT=null;campRefrescar();}
 function campGuardarLista(){
   campEditLeer();
-  var l=CAMP_EDIT.filter(function(x){return x.codigo||x.nombre;}),cods={};
+  var l=CAMP_EDIT.filter(function(x){return x.codigo||x.nombre;}),cods={},frs={};
   for(var i=0;i<l.length;i++){
     if(!l[i].nombre){toast('Cada campaña necesita su nombre','warn');return;}
+    var fl=campFrases(l[i]);
+    for(var k=0;k<fl.length;k++){var nf=_campNorm(fl[k]);if(frs[nf]&&frs[nf]!==l[i].nombre){toast('La frase “'+fl[k]+'” está en dos campañas','warn');return;}frs[nf]=l[i].nombre;}
     if(!l[i].codigo)continue;   // el código es opcional: con el ID del anuncio basta
     if(!/^[A-Z]{1,4}\d{1,3}$/.test(l[i].codigo)){toast('Código '+l[i].codigo+': usa letras y número, ej. RL2','warn');return;}
     if(cods[l[i].codigo]){toast('El código '+l[i].codigo+' está repetido','warn');return;}
@@ -2662,29 +2666,30 @@ function campPanelHTML(){
     +'<b>Prospecto real:</b> respondió y mostró interés (Potencial, Interesado, A cotizar, con presupuesto, en negociación o compró). '
     +'<b>Ventas:</b> clientes en CERRADO o Compró. <b>Monto vendido:</b> base imponible de sus pedidos. <b>Cierre:</b> ventas ÷ leads. '
     +(hayMeta?'<b>Contactos nuevos:</b> personas que escribieron por primera vez desde el anuncio, según Meta; la tabla va del menor al mayor costo por contacto. <b>Gasto Meta:</b> lo gastado en Meta en ese periodo, sumado por anuncio. Si una campaña no aparece en Meta, puedes escribirlo a mano viendo una semana. ':puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se ve con todos los vendedores. ')
-    +'<b>Sin campaña:</b> leads que no traen el código ni un ID de anuncio cargado abajo.</div>';
+    +'<b>Sin campaña:</b> leads que no traen la frase, el código ni un ID de anuncio de la lista de abajo.</div>';
   h+='</div>';
   // ── Lista de campañas (códigos, nombres e IDs de anuncio)
   h+='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
-  h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">⚙️ Códigos de cada anuncio</div>';
-  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Lo normal es que la campaña llegue sola con el ID del anuncio que manda Arizon. Esta lista es el respaldo: el código va entre paréntesis en las preguntas de la plantilla de mensaje del anuncio en Meta; cuando el cliente toca la pregunta, el código llega con su primer mensaje. Si además pegas los ID de anuncio (columna "ID del anuncio" del Administrador de anuncios), también se reconocen los leads que ya llegaron con ese número en las notas.</div>';
+  h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">⚙️ Campañas: frase del primer mensaje, códigos e IDs</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px"><b>Frase del primer mensaje:</b> la oración propia de cada campaña en el primer mensaje que manda Arizon (ej. “oferta en nuestras neveras e islas de congelación”). Arizon la manda en las notas de cada lead y la app pone la campaña sola. Cada campaña necesita una frase distinta; si calzan dos, gana la más larga. No importan mayúsculas, acentos ni signos. Varias frases para una campaña: sepáralas con |. También se reconocen el código entre paréntesis y los ID de anuncio.</div>';
   if(CAMP_EDIT){
-    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Nombre</th><th style="padding:6px 4px">IDs de anuncio (separados por coma)</th><th></th></tr></thead><tbody>';
+    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Nombre</th><th style="padding:6px 4px">Frase del primer mensaje</th><th style="padding:6px 4px">IDs de anuncio (separados por coma)</th><th></th></tr></thead><tbody>';
     CAMP_EDIT.forEach(function(x,i){
       h+='<tr style="border-bottom:1px solid #eee"><td style="padding:4px"><input id="camp-c-'+i+'" value="'+esc(x.codigo||'')+'" placeholder="RL2" style="width:64px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
         +'<td style="padding:4px"><input id="camp-n-'+i+'" value="'+esc(x.nombre||'')+'" placeholder="RACK LIVIANO" style="width:100%;min-width:160px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
+        +'<td style="padding:4px"><textarea id="camp-f-'+i+'" rows="2" placeholder="oferta en nuestros racks livianos" style="width:100%;min-width:200px;padding:5px;border:1px solid #d1d5db;border-radius:6px;font-size:12px">'+esc(campFrases(x).join(' | '))+'</textarea></td>'
         +'<td style="padding:4px"><input id="camp-a-'+i+'" value="'+esc((x.adIds||[]).join(', '))+'" placeholder="120212345678901234" style="width:100%;min-width:180px;padding:5px;border:1px solid #d1d5db;border-radius:6px"></td>'
         +'<td style="padding:4px"><button class="btn btn-ghost btn-sm" onclick="campQuitar('+i+')">✕</button></td></tr>';
     });
     h+='</tbody></table><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="campAgregar()">+ Agregar anuncio</button><button class="btn btn-ghost btn-sm" onclick="campCancelar()">Cancelar</button><button class="btn btn-green btn-sm" style="margin-left:auto" onclick="campGuardarLista()">Guardar campañas</button></div>';
   }else{
-    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:480px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Campaña</th><th style="padding:6px 4px">Texto para la pregunta en Meta</th><th style="padding:6px 4px;text-align:right">IDs</th></tr></thead><tbody>';
+    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:480px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Código</th><th style="padding:6px 4px">Campaña</th><th style="padding:6px 4px">Frase del primer mensaje</th><th style="padding:6px 4px;text-align:right">IDs</th></tr></thead><tbody>';
     lista.forEach(function(x){
-      h+='<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;font-weight:700;color:#7c3aed">'+esc(x.codigo||'—')+'</td><td style="padding:6px 4px">'+esc(x.nombre||'')+'</td><td style="padding:6px 4px;font-size:11px">'+(x.codigo?esc(campTextoMeta(x)):'—')+'</td><td style="padding:6px 4px;text-align:right">'+((x.adIds||[]).length||'—')+'</td></tr>';
+      h+='<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;font-weight:700;color:#7c3aed">'+esc(x.codigo||'—')+'</td><td style="padding:6px 4px">'+esc(x.nombre||'')+'</td><td style="padding:6px 4px;font-size:11px">'+(campFrases(x).length?esc(campFrases(x).join(' | ')):'<span style="color:#b45309">Sin frase</span>')+'</td><td style="padding:6px 4px;text-align:right">'+((x.adIds||[]).length||'—')+'</td></tr>';
     });
     h+='</tbody></table>';
     if(!(Array.isArray(DB.campanasMeta)&&DB.campanasMeta.length))h+='<div style="font-size:11px;color:#b45309;margin-top:6px">Lista sugerida, aún sin guardar. Revísala y guárdala.</div>';
-    h+='<div style="margin-top:10px"><button class="btn btn-dark btn-sm" onclick="campEditar()">✏️ Editar códigos e IDs</button></div>';
+    h+='<div style="margin-top:10px"><button class="btn btn-dark btn-sm" onclick="campEditar()">✏️ Editar frases, códigos e IDs</button></div>';
   }
   h+='</div>';
   return h;
@@ -4983,6 +4988,9 @@ function campLista(){var l=Array.isArray(DB.campanasMeta)?DB.campanasMeta.filter
 function _campNorm(t){return String(t||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Z0-9]/g,'');}
 function campCodigoDeTexto(t){var m=String(t||'').toUpperCase().match(/\(\s*([A-Z]{1,4}\s?\d{1,3})\s*\)/);return m?m[1].replace(/\s/g,''):'';}
 function campAdIdDeTexto(t){var x=String(t||'');var m=x.match(/ad[\s_.-]*id\D{0,6}(\d{10,20})/i)||x.match(/anuncio\D{0,25}?(\d{12,20})/i)||x.match(/\b(120\d{12,17})\b/);return m?m[1]:'';}
+// Frases del primer mensaje de Arizon de cada campaña (igual que en el servidor).
+function campFrases(x){var f=x&&x.frases;var l=Array.isArray(f)?f:String(f||'').split(/[|\n]/);return l.map(function(t){return String(t||'').trim();}).filter(function(t){return _campNorm(t).length>=8;});}
+function campPorFrase(txt){var t=_campNorm(txt);if(!t)return null;var mejor=null,largo=0;campLista().forEach(function(x){campFrases(x).forEach(function(fr){var n=_campNorm(fr);if(n.length>largo&&t.indexOf(n)>=0){mejor=x;largo=n.length;}});});return mejor;}
 // Busca una campaña de la lista por código, por ID de anuncio o por nombre.
 function campBuscar(codigo,adId,nombre){
   var l=campLista(),c=String(codigo||'').toUpperCase().trim(),a=String(adId||'').replace(/\D/g,''),n=_campNorm(nombre);
@@ -4999,7 +5007,8 @@ function campanaDe(cl){
   if(cl.campana)return {nombre:cl.campana,codigo:cl.campanaCodigo||''};
   // Leads de antes del cambio: código o ID de anuncio escrito en notas / primer seguimiento del bot.
   var txt=(cl.primerMensaje||'')+' '+(cl.notas||'')+' '+(cl.seguimientos||[]).slice(0,2).map(function(x){return (x&&x.texto)||'';}).join(' ');
-  e=campBuscar(campCodigoDeTexto(txt),campAdIdDeTexto(txt),'');
+  var cod=campCodigoDeTexto(txt);
+  e=(cod&&campBuscar(cod,'',''))||campPorFrase(txt)||campBuscar('',campAdIdDeTexto(txt),'');
   return e?{nombre:e.nombre,codigo:e.codigo||''}:null;
 }
 function campNombre(cl){var c=campanaDe(cl);return c?c.nombre:'';}
