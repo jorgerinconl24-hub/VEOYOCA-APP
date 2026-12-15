@@ -228,6 +228,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
 <div class="loading" id="foto" hidden style="position:fixed;z-index:55;background:#000a;padding:16px" role="dialog" aria-modal="true" aria-labelledby="fotoTit">
   <div style="background:#fff;width:100%;max-width:760px;border-radius:18px;overflow:hidden;max-height:92vh;overflow-y:auto">
     <img id="fotoImg" alt="Foto realista de tu local" hidden style="width:100%;display:block;background:#000">
+    <video id="fotoVid" controls playsinline hidden style="width:100%;display:block;background:#000"></video>
     <div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom))">
       <h3 id="fotoTit" style="font-family:var(--display);font-size:17px;margin-bottom:4px">Tu local terminado</h3>
       <p id="fotoTxt" style="font-weight:600;color:var(--muted);font-size:14px;line-height:1.45"></p>
@@ -235,6 +236,8 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
         <a class="btn ghost sm" id="fotoDl" hidden target="_blank" rel="noopener">Abrir en grande</a>
         <button class="btn sm" id="fotoPedir" hidden type="button">Pedir presupuesto</button>
+        <a class="btn sm" id="fotoWa" hidden target="_blank" rel="noopener" style="background:#16a34a">Enviar por WhatsApp</a>
+        <button class="btn ghost sm" id="fotoVideo" hidden type="button">🎬 Hacer video recorrido</button>
         <span style="flex:1"></span>
         <button class="btn ghost sm" id="fotoX" type="button">Cerrar</button>
       </div>
@@ -256,6 +259,41 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
    CONFIGURACIÓN
    ===================================================================== */
 const SERVER = "https://veoyoca-webhook.onrender.com";   // webhook de VEOYOCA (endpoint /plano/levantar)
+
+/* MODO ASESOR: el vendedor lo abre desde la ficha del cliente en el CRM
+   (arma.html?asesor=1&cliente=ID&nombre=...&tel=...). Usa la sesión de la app
+   VEOYOCA (mismo sitio, Firebase la recuerda): la foto realista va por
+   /plano/render, queda guardada en la ficha del cliente, sin el límite de la
+   tienda, y se puede pedir el video recorrido y mandar todo por WhatsApp. */
+const _qs0=new URLSearchParams(location.search);
+const ASESOR=_qs0.get('asesor')==='1'?{cliente:(_qs0.get('cliente')||'').slice(0,80),nombre:(_qs0.get('nombre')||'').slice(0,120),tel:(_qs0.get('tel')||'').replace(/\D/g,'')}:null;
+const LS_LOCAL=ASESOR&&ASESOR.cliente?'veo_local_c_'+ASESOR.cliente:'veo_local';
+let _asesorU=null;
+function asesorSesion(){
+  if(!ASESOR)return Promise.resolve(null);
+  if(_asesorU)return _asesorU;
+  _asesorU=(async()=>{
+    try{
+      const fb=await import('https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js');
+      const fa=await import('https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js');
+      const app=fb.initializeApp({apiKey:'AIzaSyD-fyGTFiZgn_FfZN-VC0fS_rFNtVsg5kc',authDomain:'veoyoca-54caf.firebaseapp.com',projectId:'veoyoca-54caf',storageBucket:'veoyoca-54caf.firebasestorage.app',messagingSenderId:'510700319861',appId:'1:510700319861:web:1cc96074cec81134a7f43c'});
+      const auth=fa.getAuth(app);
+      return await new Promise(r=>{const off=fa.onAuthStateChanged(auth,u=>{off();r(u);});setTimeout(()=>r(auth.currentUser),8000);});
+    }catch(e){console.warn('Sesión del asesor:',e);return null;}
+  })();
+  return _asesorU;
+}
+async function apiAsesor(ruta,opts){
+  const u=await asesorSesion();
+  if(!u)throw new Error('Inicia sesión en la app VEOYOCA en este mismo navegador y vuelve a intentar.');
+  const tk=await u.getIdToken();
+  const o=Object.assign({},opts||{});o.headers=Object.assign({},o.headers||{},{'Authorization':'Bearer '+tk});
+  return fetch(SERVER+ruta,o);
+}
+function waAsesor(url,esVideo){
+  const t='Hola'+(ASESOR.nombre?' '+ASESOR.nombre.split(' ')[0]:'')+', así quedaría tu local con los muebles de VEOYOCA'+(esVideo?' (video recorrido)':'')+': '+url;
+  return 'https://wa.me/'+(ASESOR.tel||'')+'?text='+encodeURIComponent(t);
+}
 
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
@@ -955,7 +993,7 @@ $('#bPdf').onclick=async()=>{
 };
 
 function cambio(rehacer3d=true){registrar();barra();lista();dib();guardar();if(rehacer3d&&enVista3())build3D();else if(enVista3())marcar3();}
-function guardar(){ls.set('veo_local',{room,negocio,linea,items,geo});}
+function guardar(){ls.set(LS_LOCAL,{room,negocio,linea,items,geo});}
 
 /* =====================================================================
    PASOS (UI)
@@ -1521,7 +1559,44 @@ window.addEventListener('resize',()=>{resize();r3size();});
    del webhook (/tienda/render). La API key nunca llega al navegador.
    El servidor limita cuántas fotos puede pedir cada visitante.
    ===================================================================== */
-function fotoAbrir(){['#fotoImg','#fotoNota','#fotoDl','#fotoPedir'].forEach(q=>$(q).hidden=true);$('#foto').hidden=false;}
+function fotoAbrir(){['#fotoImg','#fotoVid','#fotoNota','#fotoDl','#fotoPedir','#fotoWa','#fotoVideo'].forEach(q=>$(q).hidden=true);$('#fotoVid').removeAttribute('src');$('#foto').hidden=false;}
+// Espera a que el servidor termine (foto o video). En modo asesor consulta /plano/render con la sesión.
+async function esperarRender(res,limiteMin,txt){
+  const t0=Date.now();let n=0;
+  while(res.estado==='procesando'){
+    if(Date.now()-t0>limiteMin*60000)throw new Error('Está tardando más de lo normal. Intenta de nuevo en unos minutos.');
+    await new Promise(z=>setTimeout(z,n++<3?3000:5000));
+    try{
+      const q=ASESOR?await apiAsesor('/plano/render/'+encodeURIComponent(res.id)):await fetch(SERVER+'/tienda/render/'+encodeURIComponent(res.id));
+      const j=await q.json().catch(()=>null);
+      if(q.status===404||q.status===401)throw new Error((j&&j.error)||'No encontramos la foto.');
+      if(q.ok&&j)res=j;
+    }catch(e){if(/encontramos|existe|Sesi|sesi/.test(e.message))throw e;}
+    if($('#foto').hidden)return null; // cerró la ventana
+    fotoEstado(txt+' '+Math.round((Date.now()-t0)/1000)+' s');
+  }
+  return res;
+}
+// Fotos reales de los muebles (carpeta referencias/): el servidor se las pasa a
+// Higgsfield para que la foto muestre los muebles de VEOYOCA y no unos genéricos.
+// Van primero los muebles que más se repiten en el plano (máximo 6).
+function refDeSku(sku){
+  const b=String(sku||'').split('@')[0];
+  if(/^PC-/.test(b))return 'piramide_central';
+  if(/^PK-/.test(b))return 'piramide_cabezal';
+  if(/^PP-/.test(b))return 'piramide_pared';
+  if(b==='RF-1650')return 'nevera_3p';
+  if(/^RF-/.test(b))return 'nevera_2p';
+  if(/^M[CP]-/.test(b))return 'mostrador_curvo';
+  if(/^MS-/.test(b))return 'mostrador_tapavidrio';
+  if(/^CO-/.test(b))return 'checkout';
+  if(/^EE-/.test(b))return 'estante_esqueletico';
+  return '';
+}
+function refsEscena(){
+  const n={};items.forEach(i=>{const k=refDeSku(i.sku);if(k)n[k]=(n[k]||0)+1;});
+  return Object.keys(n).sort((a,b)=>n[b]-n[a]).slice(0,6);
+}
 function fotoEstado(t,err){const e=$('#fotoTxt');e.textContent=t;e.style.color=err?'var(--bad)':'var(--muted)';}
 async function fotoRealista(){
   if(!items.length){toast('Primero arma tu local');return;}
@@ -1535,43 +1610,68 @@ async function fotoRealista(){
     for(let i=0;i<3;i++){ctrl.update();rnd.render(esc,cam);}
     const img=rnd.domElement.toDataURL('image/jpeg',0.88);
     sel=s0;r3size();build3D();
-    fotoEstado('Creando tu foto realista… suele tardar menos de un minuto.');
-    const r=await fetch(SERVER+'/tienda/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:img.split(',')[1],negocio,escena:esLinea()?'linea':'local'})});
+    fotoEstado('Creando '+(ASESOR?'la':'tu')+' foto realista… suele tardar menos de un minuto.');
+    const escena=esLinea()?'linea':'local',refs=refsEscena();
+    const r=ASESOR
+      ?await apiAsesor('/plano/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo:'imagen',imagen:img.split(',')[1],mime:'image/jpeg',negocio,escena,refs,vista:'Vista 3D',proyecto:NEGOCIOS[negocio].nom,clienteId:ASESOR.cliente,clienteNombre:ASESOR.nombre})})
+      :await fetch(SERVER+'/tienda/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:img.split(',')[1],negocio,escena,refs})});
     let res=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(res.error||'No pudimos crear la foto ahora. Intenta en unos minutos.');
-    const t0=Date.now();let n=0;
-    while(res.estado==='procesando'){
-      if(Date.now()-t0>4*60000)throw new Error('Está tardando más de lo normal. Intenta de nuevo en unos minutos.');
-      await new Promise(z=>setTimeout(z,n++<3?3000:5000));
-      try{
-        const q=await fetch(SERVER+'/tienda/render/'+encodeURIComponent(res.id));
-        const j=await q.json().catch(()=>null);
-        if(q.status===404)throw new Error((j&&j.error)||'No encontramos la foto.');
-        if(q.ok&&j)res=j;
-      }catch(e){if(/encontramos/.test(e.message))throw e;}
-      if($('#foto').hidden)return; // el cliente cerró la ventana
-      fotoEstado('Creando tu foto realista… '+Math.round((Date.now()-t0)/1000)+' s');
-    }
+    res=await esperarRender(res,4,'Creando la foto realista…');
+    if(!res)return;
     if(res.estado!=='listo'||!res.url)throw new Error(res.error||'No pudimos crear la foto.');
     const im=$('#fotoImg');im.src=res.url;im.hidden=false;
-    $('#fotoDl').href=res.url;$('#fotoDl').hidden=false;$('#fotoPedir').hidden=false;$('#fotoNota').hidden=false;
-    fotoEstado(esLinea()?'Así se vería esta línea de muebles de VEOYOCA instalada.':'Así se vería tu local con los muebles de VEOYOCA.');
+    $('#fotoDl').href=res.url;$('#fotoDl').hidden=false;$('#fotoNota').hidden=false;
+    if(ASESOR){
+      const wa=$('#fotoWa');wa.href=waAsesor(res.url,false);wa.hidden=false;
+      const bv=$('#fotoVideo');bv.hidden=false;bv.disabled=false;bv.onclick=()=>videoRecorrido(res.url);
+      fotoEstado('Lista. Quedó guardada en la ficha de '+(ASESOR.nombre||'el cliente')+'. Envíasela por WhatsApp o haz el video recorrido.');
+    }else{
+      $('#fotoPedir').hidden=false;
+      fotoEstado(esLinea()?'Así se vería esta línea de muebles de VEOYOCA instalada.':'Así se vería tu local con los muebles de VEOYOCA.');
+    }
   }catch(e){fotoEstado(e.message,true);}
   finally{b.disabled=!items.length;}
 }
 $('#bFoto').onclick=fotoRealista;
+// Video recorrido (solo modo asesor): parte de la foto realista ya hecha.
+async function videoRecorrido(fotoUrl){
+  const bv=$('#fotoVideo');bv.disabled=true;
+  try{
+    fotoEstado('Creando el video recorrido… suele tardar de 2 a 5 minutos. No cierres esta ventana.');
+    const r=await apiAsesor('/plano/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo:'video',fuenteUrl:fotoUrl,negocio,vista:'Video recorrido',proyecto:NEGOCIOS[negocio].nom,clienteId:ASESOR.cliente,clienteNombre:ASESOR.nombre})});
+    let res=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(res.error||'No se pudo iniciar el video.');
+    res=await esperarRender(res,10,'Creando el video recorrido…');
+    if(!res)return;
+    if(res.estado!=='listo'||!res.url)throw new Error(res.error||'No se pudo crear el video.');
+    $('#fotoImg').hidden=true;const v=$('#fotoVid');v.src=res.url;v.hidden=false;
+    $('#fotoDl').href=res.url;
+    const wa=$('#fotoWa');wa.href=waAsesor(res.url,true);wa.hidden=false;
+    bv.hidden=true;
+    fotoEstado('Video listo. Quedó guardado en la ficha del cliente. Envíaselo por WhatsApp.');
+  }catch(e){fotoEstado(e.message,true);bv.disabled=false;}
+}
 $('#fotoX').onclick=()=>{$('#foto').hidden=true;};
 $('#fotoPedir').onclick=()=>{$('#foto').hidden=true;$('#bPedir').click();};
 
 /* =====================================================================
    ARRANQUE: recupera el último local o arma uno de ejemplo
    ===================================================================== */
-const prev=ls.get('veo_local');
+const prev=ls.get(LS_LOCAL);
 const qs=new URLSearchParams(location.search);
-if(qs.get('negocio')&&NEGOCIOS[qs.get('negocio')]) negocio=qs.get('negocio');
+if(qs.get('negocio')&&NEGOCIOS[qs.get('negocio')]&&!(ASESOR&&prev&&prev.items&&prev.items.length)) negocio=qs.get('negocio');
+if(ASESOR){ // cabecera del asesor: vuelve a la app, no hay "Pedir presupuesto" (ya es cliente)
+  $('header h1').innerHTML='Plano 3D del cliente<small></small>';
+  $('header h1 small').textContent='Asesor VEOYOCA · '+(ASESOR.nombre||'cliente');
+  const vol=$('header a');vol.href='index.html';vol.setAttribute('aria-label','Volver a la app');
+  $('#bPedir').style.display='none';
+  $('#bFoto').title='Foto realista del local para enviar al cliente';
+  asesorSesion().then(u=>{if(!u)toast('Inicia sesión en la app VEOYOCA en este navegador para sacar fotos realistas.');});
+}
 const marcar=()=>{document.querySelectorAll('#biz button').forEach(x=>x.classList.toggle('on',x.dataset.b===negocio));
   document.querySelectorAll('#linea button').forEach(x=>x.classList.toggle('on',x.dataset.l===linea));};
-if(prev&&prev.items&&prev.items.length&&!qs.get('negocio')&&NEGOCIOS[prev.negocio]&&prev.items.every(i=>asegurarSku(i.sku))){
+if(prev&&prev.items&&prev.items.length&&(!qs.get('negocio')||ASESOR)&&NEGOCIOS[prev.negocio]&&prev.items.every(i=>asegurarSku(i.sku))){
   room=prev.room;negocio=prev.negocio;linea=prev.linea||'TB';items=prev.items;geo=prev.geo||null;uid=Math.max(0,...items.map(i=>i.id))+1;
   $('#w').value=room.w;$('#l').value=room.l;$('#dpos').value=room.dpos;$('#dw').value=room.dw;
   if(esLinea()){ // líneas guardadas antes del ajuste entre columnas: se reacomodan

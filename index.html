@@ -314,7 +314,10 @@ table.crm{border-collapse:collapse;font-size:12px;min-width:1780px}
 <div class="sfield-row"><div class="sfield"><label>Porqu&#xE9; compr&#xF3;</label><input type="text" id="c-porque-si"></div>
 <div class="sfield"><label>Porqu&#xE9; NO compr&#xF3;</label><input type="text" id="c-porque-no"></div></div>
 <div class="sfield"><label>Notas</label><textarea id="c-notas" placeholder="Lead capturado por promoci&#xF3;n semanal..."></textarea></div>
-<div id="c-seg-bloque" style="display:none"><div class="sec-label">Seguimientos</div>
+<div id="c-seg-bloque" style="display:none"><div class="sec-label">Plano 3D y fotos del local</div>
+<button type="button" class="btn btn-ghost" style="width:100%;margin-bottom:8px;color:#1d4ed8;font-weight:700" onclick="fichaArmar3D()">&#x1F3D7;&#xFE0F; Armar local en 3D y sacar foto realista</button>
+<div id="c-renders"></div>
+<div class="sec-label">Seguimientos</div>
 <button type="button" class="btn btn-ghost" style="width:100%;margin-bottom:8px;color:#9a3412" onclick="fichaNoContesta()">&#x1F4F5; No contesta (lo vuelve a recordar m&#xE1;s adelante)</button>
 <button type="button" class="btn btn-ghost" style="width:100%;margin-bottom:8px;color:#b45309" onclick="fichaPotencial()">&#x1F525; Respondi&#xF3; y se volvi&#xF3; potencial</button>
 <div id="c-seguimientos"></div>
@@ -1374,7 +1377,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v141 · Campañas Meta: ranking de números (Meta vs CRM) y ranking de cierres';
+var APP_VERSION='v142 · Ficha del cliente: plano 3D, foto realista y video para enviar por WhatsApp';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -5443,6 +5446,32 @@ function renderSeguimientosCliente(cl){
   var h='';segs.forEach(function(s){h+='<div class="seg-item"><div>'+esc(s.texto)+'</div><div class="seg-fecha">'+esc(s.fecha||'')+' '+esc(s.hora||'')+(s.usuario?' \u00B7 '+esc(s.usuario):'')+'</div></div>';});
   box.innerHTML=h;
 }
+// ===== PLANO 3D Y FOTO REALISTA DESDE LA FICHA =====
+// Abre "Arma tu negocio" en modo asesor para este cliente (usa la misma sesión).
+// Las fotos y videos (Higgsfield, vía /plano/render) quedan guardados con el cliente.
+var NEG_ARMA={'SUPERMERCADO':'super','ABASTO':'abasto','FARMACIA':'farmacia','PANADERIA':'panaderia','CHARCUTERIA':'charcuteria'};
+function fichaArmar3D(){
+  var cl=CLIENTE_EDIT_ID?getClientes().find(function(x){return x.id===CLIENTE_EDIT_ID;}):null;if(!cl)return;
+  var q='asesor=1&cliente='+encodeURIComponent(cl.id)+'&nombre='+encodeURIComponent(cl.nombre||'')+'&tel='+encodeURIComponent(String(cl.telefono||'').replace(/\D/g,''));
+  var n=NEG_ARMA[String(cl.tipoNegocio||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim()];if(n)q+='&negocio='+n;
+  window.open('arma.html?'+q,'_blank');
+}
+function fichaRenders(cl){
+  var box=document.getElementById('c-renders');if(!box)return;box.innerHTML='';if(!cl)return;
+  fetch(VEO_API+'/plano/renders?cliente='+encodeURIComponent(cl.id)).then(function(r){return r.json();}).then(function(d){
+    var l=(d&&d.renders)||[];if(!l.length||CLIENTE_EDIT_ID!==cl.id)return;
+    var tel=String(cl.telefono||'').replace(/\D/g,''),nom=String(cl.nombre||'').split(' ')[0];
+    var h='<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+l.length+(l.length===1?' foto o video guardado':' fotos y videos guardados')+'. Toca para verlo o envíalo por WhatsApp.</div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px">';
+    l.slice(0,12).forEach(function(r){
+      var vid=r.tipo==='video';
+      var wa='https://wa.me/'+tel+'?text='+encodeURIComponent('Hola'+(nom?' '+nom:'')+', así quedaría tu local con los muebles de VEOYOCA'+(vid?' (video recorrido)':'')+': '+r.url);
+      h+='<div style="flex:0 0 auto;width:130px;font-size:11px"><a href="'+esc(r.url)+'" target="_blank" rel="noopener" style="display:block;height:82px;border-radius:8px;overflow:hidden;background:#111;color:#fff;text-align:center;line-height:82px;text-decoration:none">'
+        +(vid?'&#x1F3AC; Video':'<img src="'+esc(r.url)+'" alt="" style="width:100%;height:100%;object-fit:cover">')+'</a>'
+        +'<a href="'+esc(wa)+'" target="_blank" rel="noopener" style="display:block;margin-top:4px;color:#16a34a;font-weight:700;text-decoration:none">&#x1F4F2; Enviar</a></div>';
+    });
+    box.innerHTML=h+'</div>';
+  }).catch(function(){});
+}
 function abrirCliente(id,focoSeguimiento){
   CLIENTE_EDIT_ID=id||null;
   var cl=id?getClientes().find(function(x){return x.id===id;}):null;
@@ -5480,6 +5509,7 @@ function abrirCliente(id,focoSeguimiento){
   document.getElementById('c-seg-bloque').style.display=cl?'block':'none';
   document.getElementById('c-eliminar').style.display=cl?'inline-block':'none';
   if(cl)renderSeguimientosCliente(cl);
+  fichaRenders(cl);
   abrirModal('modal-cliente');
   if(cl&&focoSeguimiento)setTimeout(function(){var i=document.getElementById('c-seg-texto');if(i)i.focus();},250);
 }
