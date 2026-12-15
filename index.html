@@ -1374,7 +1374,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v140 · Campañas Meta: contactos nuevos, costo por contacto y top diario con recomendación';
+var APP_VERSION='v141 · Campañas Meta: ranking de números (Meta vs CRM) y ranking de cierres';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2571,6 +2571,60 @@ function campGuardarLista(){
   }
   DB.campanasMeta=l;CAMP_EDIT=null;guardarDB();campRefrescar();toast('Campañas guardadas','ok');
 }
+// Dos rankings por campaña, del periodo elegido:
+//  1) números: cuántos escribieron según Meta y cuántos dieron su número (entraron al CRM)
+//  2) cierres: cuántos de esos clientes compraron
+// La campaña de cada cliente la pone el servidor según el primer mensaje de Arizon.
+function campRankingHTML(arr,SIN,hayMeta,titulo){
+  var rows=arr.filter(function(f){return f.nombre!==SIN&&(f.n>0||f.mc>0);});
+  var sinF=arr.filter(function(f){return f.nombre===SIN;})[0];
+  var box='background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto';
+  var td='padding:6px 4px;text-align:right;white-space:nowrap',tdn='padding:6px 4px;font-weight:600;white-space:nowrap';
+  var tab='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="text-align:left;border-bottom:2px solid #111">';
+  var med=function(i){return i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1)+'.';};
+  var pct=function(a,b){return b?Math.round(a*100/b)+'%':'—';};
+  var sinTxt=(sinF&&sinF.n)?'<div style="font-size:11px;color:#94a3b8;margin-top:6px">Además entraron '+sinF.n+' cliente'+(sinF.n===1?'':'s')+' sin campaña (de antes del cambio o con un mensaje de Arizon que no está en la lista).</div>':'';
+  // 1) Números
+  var h='<div style="'+box+'"><div style="font-size:14px;font-weight:700;margin-bottom:4px">📞 ¿Qué campaña trae más números? — '+esc(titulo)+'</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px"><b>Escribieron:</b> personas que escribieron desde el anuncio, según Meta. <b>Dieron su número:</b> clientes de esa campaña que entraron al CRM. Va de la que más números trae a la que menos.</div>';
+  if(!rows.length)h+='<div style="font-size:12px;color:var(--muted)">Aún no hay datos de campañas en este periodo.</div>';
+  else{
+    var a=rows.slice().sort(function(x,y){return y.n-x.n||(y.mc?y.n/y.mc:0)-(x.mc?x.n/x.mc:0)||x.mg-y.mg;});
+    h+=tab+'<th style="padding:6px 4px">Campaña</th><th style="'+td+'">Escribieron (Meta)</th><th style="'+td+'">Dieron su número (CRM)</th><th style="'+td+'">% que dio su número</th><th style="'+td+'">Gasto Meta</th><th style="'+td+'">$ por número</th></tr></thead><tbody>';
+    var t={mc:0,n:0,mg:0};
+    a.forEach(function(f,i){
+      t.mc+=f.mc;t.n+=f.n;t.mg+=f.mg;
+      h+='<tr style="border-bottom:1px solid #eee"><td style="'+tdn+'">'+med(i)+' '+esc(f.nombre)+'</td>'
+        +'<td style="'+td+'">'+(hayMeta?f.mc:'—')+'</td>'
+        +'<td style="'+td+';font-weight:800;color:#1d4ed8">'+f.n+'</td>'
+        +'<td style="'+td+';font-weight:700">'+(hayMeta?pct(f.n,f.mc):'—')+'</td>'
+        +'<td style="'+td+'">'+(f.mg?'$'+fmtMoney(f.mg):'—')+'</td>'
+        +'<td style="'+td+';font-weight:700">'+(f.mg&&f.n?'$'+fmtMoney(f.mg/f.n):'—')+'</td></tr>';
+    });
+    h+='<tr style="border-top:2px solid #111;font-weight:800"><td style="padding:6px 4px">Total</td><td style="'+td+'">'+(hayMeta?t.mc:'—')+'</td><td style="'+td+'">'+t.n+'</td><td style="'+td+'">'+(hayMeta?pct(t.n,t.mc):'—')+'</td><td style="'+td+'">'+(t.mg?'$'+fmtMoney(t.mg):'—')+'</td><td style="'+td+'">'+(t.mg&&t.n?'$'+fmtMoney(t.mg/t.n):'—')+'</td></tr></tbody></table>';
+  }
+  h+=sinTxt+'</div>';
+  // 2) Cierres
+  h+='<div style="'+box+'"><div style="font-size:14px;font-weight:700;margin-bottom:4px">🏆 ¿Qué campaña cierra más ventas? — '+esc(titulo)+'</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Clientes de cada campaña que ya compraron (CERRADO o Compró), de la que más cierra a la que menos. <b>% de cierre:</b> ventas ÷ números que dieron. Cada cliente cuenta en la semana en que entró, aunque compre después: para ver cierres conviene elegir "Últimas 4 semanas" o "Todo".</div>';
+  var b=rows.filter(function(f){return f.n>0;}).sort(function(x,y){return y.ven-x.ven||y.monto-x.monto||(y.n?y.ven/y.n:0)-(x.n?x.ven/x.n:0)||y.n-x.n;});
+  if(!b.length)h+='<div style="font-size:12px;color:var(--muted)">Aún no hay clientes con campaña en este periodo.</div>';
+  else{
+    h+=tab+'<th style="padding:6px 4px">Campaña</th><th style="'+td+'">Números (CRM)</th><th style="'+td+'">Ventas</th><th style="'+td+'">% de cierre</th><th style="'+td+'">Monto vendido</th><th style="'+td+'">$ de Meta por venta</th></tr></thead><tbody>';
+    var u={n:0,ven:0,monto:0,mg:0};
+    b.forEach(function(f,i){
+      u.n+=f.n;u.ven+=f.ven;u.monto+=f.monto;u.mg+=f.mg;
+      h+='<tr style="border-bottom:1px solid #eee"><td style="'+tdn+'">'+(f.ven?med(i):'—')+' '+esc(f.nombre)+'</td>'
+        +'<td style="'+td+'">'+f.n+'</td>'
+        +'<td style="'+td+';font-weight:800;color:#16a34a">'+f.ven+'</td>'
+        +'<td style="'+td+';font-weight:700;color:#7c3aed">'+pct(f.ven,f.n)+'</td>'
+        +'<td style="'+td+'">$'+fmtMoney(f.monto)+'</td>'
+        +'<td style="'+td+'">'+(f.mg&&f.ven?'$'+fmtMoney(f.mg/f.ven):'—')+'</td></tr>';
+    });
+    h+='<tr style="border-top:2px solid #111;font-weight:800"><td style="padding:6px 4px">Total</td><td style="'+td+'">'+u.n+'</td><td style="'+td+'">'+u.ven+'</td><td style="'+td+'">'+pct(u.ven,u.n)+'</td><td style="'+td+'">$'+fmtMoney(u.monto)+'</td><td style="'+td+'">'+(u.mg&&u.ven?'$'+fmtMoney(u.mg/u.ven):'—')+'</td></tr></tbody></table>';
+  }
+  return h+'</div>';
+}
 function campPanelHTML(){
   var hoyL=_campLunes(Date.now()),semanas=[];
   for(var i=0;i<12;i++){var d=new Date(hoyL.getTime());d.setDate(d.getDate()-7*i);semanas.push(d);}
@@ -2618,7 +2672,7 @@ function campPanelHTML(){
   var mon=(meta&&meta.moneda&&meta.moneda!=='USD')?' '+meta.moneda:' $';
   var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0,mc:0,mv:0,mg:0};
   var th='padding:6px 4px;text-align:right;white-space:nowrap';
-  var h=campResumenHTML()+'<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  var h=campResumenHTML()+campRankingHTML(arr,SIN,hayMeta,titulo)+'<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
   h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">📢 Campañas de Meta — '+esc(titulo)+'</div>';
   var mEst=CAMP_VEND?'El gasto de Meta se ve con todos los vendedores.':!meta?'':meta.estado==='cargando'?'Trayendo el gasto de Meta…':meta.estado==='error'?'No se pudo traer el gasto de Meta ('+meta.error+'). Puedes escribirlo a mano viendo una semana.':'Gasto traído de Meta para este periodo.';
   if(mEst)h+='<div style="font-size:11px;color:'+(meta&&meta.estado==='error'?'#b45309':'#64748b')+';margin-bottom:4px">'+esc(mEst)+'</div>';
