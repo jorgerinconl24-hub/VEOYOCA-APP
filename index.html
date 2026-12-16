@@ -1018,7 +1018,7 @@ function preciosFactorBs(){var t=RKV_TASAS;if(t&&t.bcv>0&&t.binance>0)return (t.
 function preciosBs(usd){var f=preciosFactorBs();if(f===null||usd==null)return null;return Math.round(usd*f*100)/100;}
 function _pf(n){return n==null?'—':'$'+Number(n).toFixed(2);}
 function preciosNorm(s){return (s||'').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
-function preciosBuscarInput(v){PRECIOS_Q=(v||'').trim();preciosRenderLista();}
+function preciosBuscarInput(v){PRECIOS_Q=(v||'').trim();preciosDestPintar();preciosRenderLista();}
 function preciosSelTituloIdx(i){var t=preciosTitulos()[i]||'';PRECIOS_TITSEL=(PRECIOS_TITSEL===t?'':t);PRECIOS_Q='';preciosRender();}
 function preciosRender(){
   var cont=document.getElementById('precios-cont');if(!cont)return;
@@ -1028,6 +1028,7 @@ function preciosRender(){
   var h='<div class="section-pad" style="max-width:760px;margin:0 auto">';
   h+='<div style="display:flex;gap:6px;margin-bottom:12px"><button class="btn btn-sm '+(PRECIOS_VISTA==='fotos'?'btn-dark':'btn-ghost')+'" style="flex:1" onclick="preciosVista(\'fotos\')">📸 Con fotos (ofertas)</button><button class="btn btn-sm '+(PRECIOS_VISTA==='lista'?'btn-dark':'btn-ghost')+'" style="flex:1" onclick="preciosVista(\'lista\')">📋 Solo listado</button></div>';
   if(PRECIOS_VISTA==='fotos'){h+='<div id="tarj-box"></div><div style="font-size:10px;color:#cbd5e1;text-align:center;margin-top:8px">'+APP_VERSION+'</div></div>';cont.innerHTML=h;tarjPintar();return;}
+  h+='<div id="precios-dest"></div>';
   h+='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">';
   h+='<div style="font-size:15px;font-weight:700;color:#1a1a2e;margin-bottom:2px">🏷️ Lista de precios</div>';
   h+='<div style="font-size:11px;color:var(--muted);margin-bottom:10px">'+tasaTxt+'. Cada producto muestra el precio en $ y el precio pagando en Bs. Toca un título o busca, y copia para enviárselo al cliente.</div>';
@@ -1044,6 +1045,7 @@ function preciosRender(){
   h+='<div style="font-size:10px;color:#cbd5e1;text-align:center;margin-top:8px">'+APP_VERSION+'</div>';
   h+='</div>';
   cont.innerHTML=h;
+  preciosDestPintar();
   preciosRenderLista();
   var q=document.getElementById('precios-q');if(q&&PRECIOS_Q){q.focus();q.setSelectionRange(q.value.length,q.value.length);}
 }
@@ -1218,6 +1220,26 @@ function preciosCargarDyn(){
   }).catch(function(){if(TARJ===null){TARJ=[];tarjPintar();}});
 }
 
+// Fichas (más pedidos y ofertas) como filas de texto, de primero en "Solo listado".
+function preciosDestHTML(){
+  if(TARJ===null)return '';
+  var esAdmin=SESSION&&SESSION.rol==='admin',q=preciosNorm(PRECIOS_Q);
+  var lista=TARJ.map(function(t,i){return [t,i];}).filter(function(p){var t=p[0];return _tarjVigente(t)&&(!q||preciosNorm(t.titulo+' '+(t.desc||'')).indexOf(q)>=0);});
+  if(!lista.length)return '';
+  var h='<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px;margin-bottom:12px">';
+  h+='<div style="font-size:14px;font-weight:700;color:#92400e;margin-bottom:6px">⭐ Más pedidos y ofertas</div>';
+  lista.forEach(function(p){
+    var t=p[0],i=p[1],tp=t.precio!==''&&t.precio!=null,bs=tp?preciosBs(Number(t.precio)):null;
+    h+='<div style="background:#fff;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-top:8px">';
+    h+='<div style="font-size:13px;font-weight:600;color:#1a1a2e">'+esc(t.titulo)+'</div>';
+    if(t.desc)h+='<div style="font-size:12px;color:#475569;white-space:pre-line">'+esc(t.desc)+'</div>';
+    if(tp)h+='<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding-top:4px"><span style="color:#475569">'+esc(t.etiqueta||'Oferta en divisas')+(t.iva!==false?' (+ iva)':'')+'</span><span><b style="color:#065f46">$'+Number(t.precio).toFixed(2)+'</b>'+(bs!=null?' <span style="color:#64748b">· en Bs $'+bs.toFixed(2)+'</span>':'')+'</span></div>';
+    if(t.hasta)h+='<div style="font-size:11px;color:#b45309">Válida hasta el '+_tarjDM(t.hasta)+'</div>';
+    h+='<button class="btn btn-ghost btn-sm" style="width:100%;margin-top:8px" onclick="tarjCopiarTexto('+i+')">📋 Copiar para el cliente</button></div>';
+  });
+  return h+'</div>';
+}
+function preciosDestPintar(){var b=document.getElementById('precios-dest');if(b)b.innerHTML=preciosDestHTML();}
 // ---- OFERTAS PARA CLIENTES (tarjetas con foto, como en el grupo de WhatsApp) ----
 // Viven en veoyoca/precios, campo "tarjetas" (orden = orden de la lista).
 // Cada una: {id, titulo, desc, precio, etiqueta, iva, foto, hasta:'YYYY-MM-DD'|'', activa}
@@ -1233,7 +1255,7 @@ function tarjTexto(t){
   if(t.hasta)L.push('Válida hasta el '+_tarjDM(t.hasta)+'.');
   return L.join('\n');
 }
-function tarjPintar(){var b=document.getElementById('tarj-box');if(b)b.innerHTML=tarjHTML();}
+function tarjPintar(){var b=document.getElementById('tarj-box');if(b)b.innerHTML=tarjHTML();preciosDestPintar();}
 function tarjHTML(){
   var esAdmin=SESSION&&SESSION.rol==='admin';
   if(TARJ===null)return '<div style="font-size:12px;color:var(--muted);padding:8px 2px">Cargando ofertas…</div>';
@@ -1546,7 +1568,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v144 · Fichas con foto: también llegan por WhatsApp (!fichas)';
+var APP_VERSION='v145 · Solo listado: los más pedidos y ofertas salen de primero';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
