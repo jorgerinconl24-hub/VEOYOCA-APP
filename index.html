@@ -1012,7 +1012,7 @@ var PRECIOS_DYN_META=null;
 function preciosCat(){return PRECIOS_CAT_DYN||PRECIOS_CAT;}
 var PRECIOS_TITSEL='', PRECIOS_Q='';
 var PRECIOS_VISTA=(function(){try{return localStorage.getItem('veo_precios_vista')==='lista'?'lista':'fotos';}catch(e){return 'fotos';}})();
-function preciosVista(v){PRECIOS_VISTA=v;try{localStorage.setItem('veo_precios_vista',v);}catch(e){}preciosRender();}
+function preciosVista(v){PRECIOS_VISTA=v;try{localStorage.setItem('veo_precios_vista',v);}catch(e){}preciosRender();if(v==='fotos')preciosCargarDyn();}
 function preciosTitulos(){var s=[],seen={};preciosCat().forEach(function(r){var t=r[0]||'(sin título)';if(!seen[t]){seen[t]=1;s.push(t);}});return s;}
 function preciosFactorBs(){var t=RKV_TASAS;if(t&&t.bcv>0&&t.binance>0)return (t.binance/t.bcv)*PRECIOS_FBS;return null;}
 function preciosBs(usd){var f=preciosFactorBs();if(f===null||usd==null)return null;return Math.round(usd*f*100)/100;}
@@ -1222,7 +1222,7 @@ function preciosCargarDyn(){
 // Viven en veoyoca/precios, campo "tarjetas" (orden = orden de la lista).
 // Cada una: {id, titulo, desc, precio, etiqueta, iva, foto, hasta:'YYYY-MM-DD'|'', activa}
 // El admin las crea/edita/ordena; los vendedores las ven y las envían al cliente.
-var TARJ=null, TARJ_EDIT=null;
+var TARJ=null, TARJ_EDIT=null, TARJ_BORR={};
 function _tarjHoy(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 function _tarjVigente(t){return t.activa!==false&&(!t.hasta||t.hasta>=_tarjHoy());}
 function _tarjDM(y){var p=String(y||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';}
@@ -1309,8 +1309,16 @@ function tarjFoto(inp){
 }
 function tarjGuardar(msg){
   var fs=window._firestore;if(!fs||!_db){toast('Sin conexión a la nube','err');return;}
+  // Antes de guardar, suma las fichas que llegaron por WhatsApp mientras la pantalla estaba abierta.
+  fs.getDoc(fs.doc(_db,'veoyoca','precios')).then(function(s){
+    var nube=(s.exists()&&Array.isArray(s.data().tarjetas))?s.data().tarjetas:[];
+    var ids={};TARJ.forEach(function(t){ids[t.id]=1;});
+    var nuevas=nube.filter(function(t){return t&&t.id&&!ids[t.id]&&!TARJ_BORR[t.id];});
+    if(nuevas.length){TARJ=TARJ.concat(nuevas);tarjPintar();}
+  }).catch(function(){}).then(function(){
   fs.setDoc(fs.doc(_db,'veoyoca','precios'),{tarjetas:TARJ,tarjetasAt:Date.now(),tarjetasPor:SESSION?SESSION.nombre:''},{merge:true})
     .then(function(){if(msg)toast(msg,'ok');}).catch(function(){toast('No pude guardar las ofertas en la nube','err');});
+  });
 }
 function tarjGuardarForm(){
   _tarjLeerForm();var t=TARJ_EDIT;if(!t)return;
@@ -1321,7 +1329,7 @@ function tarjGuardarForm(){
 }
 function tarjMover(i,d){var j=i+d;if(j<0||j>=TARJ.length)return;var x=TARJ[i];TARJ[i]=TARJ[j];TARJ[j]=x;tarjPintar();tarjGuardar();}
 function tarjActiva(i){var t=TARJ[i];if(!t)return;t.activa=t.activa===false;tarjPintar();tarjGuardar(t.activa?'Oferta visible para los vendedores':'Oferta oculta');}
-function tarjBorrar(i){var t=TARJ[i];if(!t)return;if(!confirm('¿Borrar la oferta "'+t.titulo+'"?'))return;TARJ.splice(i,1);tarjPintar();tarjGuardar('Oferta borrada');}
+function tarjBorrar(i){var t=TARJ[i];if(!t)return;if(!confirm('¿Borrar la oferta "'+t.titulo+'"?'))return;if(t.id)TARJ_BORR[t.id]=1;TARJ.splice(i,1);tarjPintar();tarjGuardar('Oferta borrada');}
 // Dibuja la oferta completa (foto + nombre + descripción + precio) en UNA sola imagen,
 // igual que el mensaje del grupo, para pegarla o reenviarla de una vez.
 function _tarjCargarImg(url){return new Promise(function(ok){if(!url)return ok(null);var im=new Image();im.crossOrigin='anonymous';im.onload=function(){ok(im);};im.onerror=function(){ok(null);};im.src=url;});}
@@ -1538,7 +1546,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v143 · Lista de precios: ofertas con foto para enviar al cliente';
+var APP_VERSION='v144 · Fichas con foto: también llegan por WhatsApp (!fichas)';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
