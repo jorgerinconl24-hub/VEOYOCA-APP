@@ -1011,6 +1011,8 @@ var PRECIOS_CAT_DYN=null; // lista actualizada por el admin (nube); si existe, r
 var PRECIOS_DYN_META=null;
 function preciosCat(){return PRECIOS_CAT_DYN||PRECIOS_CAT;}
 var PRECIOS_TITSEL='', PRECIOS_Q='';
+var PRECIOS_VISTA=(function(){try{return localStorage.getItem('veo_precios_vista')==='lista'?'lista':'fotos';}catch(e){return 'fotos';}})();
+function preciosVista(v){PRECIOS_VISTA=v;try{localStorage.setItem('veo_precios_vista',v);}catch(e){}preciosRender();}
 function preciosTitulos(){var s=[],seen={};preciosCat().forEach(function(r){var t=r[0]||'(sin título)';if(!seen[t]){seen[t]=1;s.push(t);}});return s;}
 function preciosFactorBs(){var t=RKV_TASAS;if(t&&t.bcv>0&&t.binance>0)return (t.binance/t.bcv)*PRECIOS_FBS;return null;}
 function preciosBs(usd){var f=preciosFactorBs();if(f===null||usd==null)return null;return Math.round(usd*f*100)/100;}
@@ -1024,6 +1026,8 @@ function preciosRender(){
   var f=preciosFactorBs();
   var tasaTxt=f===null?'<span style="color:#c2410c">Consultando tasas del día…</span>':('Tasas del día: BCV '+RKV_TASAS.bcv+' · Binance '+RKV_TASAS.binance);
   var h='<div class="section-pad" style="max-width:760px;margin:0 auto">';
+  h+='<div style="display:flex;gap:6px;margin-bottom:12px"><button class="btn btn-sm '+(PRECIOS_VISTA==='fotos'?'btn-dark':'btn-ghost')+'" style="flex:1" onclick="preciosVista(\'fotos\')">📸 Con fotos (ofertas)</button><button class="btn btn-sm '+(PRECIOS_VISTA==='lista'?'btn-dark':'btn-ghost')+'" style="flex:1" onclick="preciosVista(\'lista\')">📋 Solo listado</button></div>';
+  if(PRECIOS_VISTA==='fotos'){h+='<div id="tarj-box"></div><div style="font-size:10px;color:#cbd5e1;text-align:center;margin-top:8px">'+APP_VERSION+'</div></div>';cont.innerHTML=h;tarjPintar();return;}
   h+='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">';
   h+='<div style="font-size:15px;font-weight:700;color:#1a1a2e;margin-bottom:2px">🏷️ Lista de precios</div>';
   h+='<div style="font-size:11px;color:var(--muted);margin-bottom:10px">'+tasaTxt+'. Cada producto muestra el precio en $ y el precio pagando en Bs. Toca un título o busca, y copia para enviárselo al cliente.</div>';
@@ -1200,7 +1204,7 @@ function preciosImportarExcel(inp){
 function preciosGuardarDyn(arr){
   var fs=window._firestore;if(!fs||!_db){toast('Sin conexión a la nube','err');return;}
   var meta={productos:arr,updatedAt:Date.now(),updatedBy:SESSION?SESSION.nombre:'',count:arr.length};
-  fs.setDoc(fs.doc(_db,'veoyoca','precios'),meta).then(function(){
+  fs.setDoc(fs.doc(_db,'veoyoca','precios'),meta,{merge:true}).then(function(){ // merge: no borra las ofertas (tarjetas)
     PRECIOS_CAT_DYN=arr;PRECIOS_DYN_META=meta;PRECIOS_TITSEL='';PRECIOS_Q='';preciosRender();
     toast('Lista actualizada: '+arr.length+' productos ✓','ok');
   }).catch(function(){toast('No pude guardar la lista en la nube','err');});
@@ -1208,8 +1212,165 @@ function preciosGuardarDyn(arr){
 function preciosCargarDyn(){
   var fs=window._firestore;if(!fs||!_db)return;
   fs.getDoc(fs.doc(_db,'veoyoca','precios')).then(function(s){
-    if(s.exists()){var d=s.data();if(d&&Array.isArray(d.productos)&&d.productos.length){PRECIOS_CAT_DYN=d.productos;PRECIOS_DYN_META=d;if(COTIZAR_MODO==='precios')preciosRender();}}
-  }).catch(function(){});
+    if(s.exists()){var d=s.data();if(d&&Array.isArray(d.productos)&&d.productos.length){PRECIOS_CAT_DYN=d.productos;PRECIOS_DYN_META=d;if(COTIZAR_MODO==='precios')preciosRender();}
+      TARJ=Array.isArray(d&&d.tarjetas)?d.tarjetas:[];tarjPintar();}
+    else{TARJ=[];tarjPintar();}
+  }).catch(function(){if(TARJ===null){TARJ=[];tarjPintar();}});
+}
+
+// ---- OFERTAS PARA CLIENTES (tarjetas con foto, como en el grupo de WhatsApp) ----
+// Viven en veoyoca/precios, campo "tarjetas" (orden = orden de la lista).
+// Cada una: {id, titulo, desc, precio, etiqueta, iva, foto, hasta:'YYYY-MM-DD'|'', activa}
+// El admin las crea/edita/ordena; los vendedores las ven y las envían al cliente.
+var TARJ=null, TARJ_EDIT=null;
+function _tarjHoy(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function _tarjVigente(t){return t.activa!==false&&(!t.hasta||t.hasta>=_tarjHoy());}
+function _tarjDM(y){var p=String(y||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';}
+function _tarjPrecio(n){var x=Math.round((Number(n)||0)*100)/100;return (x%1?x.toFixed(2).replace('.',','):String(x));}
+function tarjTexto(t){
+  var L=['*'+t.titulo+'*'];if(t.desc)L.push(t.desc);
+  if(t.precio!==''&&t.precio!=null)L.push('','*'+(t.etiqueta||'Oferta en divisas')+': '+_tarjPrecio(t.precio)+'$'+(t.iva!==false?' + iva':'')+'*');
+  if(t.hasta)L.push('Válida hasta el '+_tarjDM(t.hasta)+'.');
+  return L.join('\n');
+}
+function tarjPintar(){var b=document.getElementById('tarj-box');if(b)b.innerHTML=tarjHTML();}
+function tarjHTML(){
+  var esAdmin=SESSION&&SESSION.rol==='admin';
+  if(TARJ===null)return '<div style="font-size:12px;color:var(--muted);padding:8px 2px">Cargando ofertas…</div>';
+  var lista=TARJ.map(function(t,i){return [t,i];}).filter(function(p){return esAdmin||_tarjVigente(p[0]);});
+  var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-size:15px;font-weight:700;color:#1a1a2e">⭐ Ofertas para clientes</div>'
+    +(esAdmin?'<button class="btn btn-dark btn-sm" style="margin-left:auto" onclick="tarjNueva()">+ Nueva oferta</button>':'')+'</div>';
+  h+='<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Los productos más pedidos y las ofertas activas. Toca <b>Enviar</b> para mandarle la foto con el texto al cliente.</div>';
+  if(TARJ_EDIT)h+=tarjFormHTML();
+  if(!lista.length&&!TARJ_EDIT)h+='<div style="font-size:12px;color:var(--muted);padding:10px 2px">'+(esAdmin?'Aún no hay ofertas. Toca "+ Nueva oferta" para crear la primera.':'Por ahora no hay ofertas activas.')+'</div>';
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px">';
+  lista.forEach(function(p){
+    var t=p[0],i=p[1],vig=_tarjVigente(t),bs=(t.precio!==''&&t.precio!=null)?preciosBs(Number(t.precio)):null;
+    h+='<div style="background:#efeae2;border-radius:12px;overflow:hidden;display:flex;flex-direction:column'+(vig?'':';opacity:.55')+'">';
+    if(t.foto)h+='<img src="'+esc(t.foto)+'" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff">';
+    h+='<div style="padding:10px 12px;flex:1;font-size:14px;line-height:1.35;color:#111">';
+    h+='<div style="font-weight:700">'+esc(t.titulo)+'</div>';
+    if(t.desc)h+='<div style="white-space:pre-line;margin-top:2px">'+esc(t.desc)+'</div>';
+    if(t.precio!==''&&t.precio!=null)h+='<div style="font-weight:700;margin-top:8px">'+esc(t.etiqueta||'Oferta en divisas')+': '+_tarjPrecio(t.precio)+'$'+(t.iva!==false?' + iva':'')+'</div>'
+      +(bs!=null?'<div style="font-size:11px;color:#64748b">Pagando en Bs: $'+bs.toFixed(2)+'</div>':'');
+    if(t.hasta)h+='<div style="font-size:11px;color:'+(vig?'#b45309':'#dc2626')+';margin-top:4px">'+(vig?'Válida hasta el ':'Venció el ')+_tarjDM(t.hasta)+'</div>';
+    if(t.activa===false)h+='<div style="font-size:11px;color:#dc2626;margin-top:4px">Oculta para los vendedores</div>';
+    h+='</div><div style="display:flex;gap:6px;padding:0 10px 10px">'
+      +'<button class="btn btn-sm" style="flex:1;background:#16a34a;color:#fff" onclick="tarjEnviar('+i+')">📲 Enviar</button>'
+      +'<button class="btn btn-ghost btn-sm" onclick="tarjCopiar('+i+')" title="Copiar foto + texto + precio">📋 Copiar</button></div>'
+      +'<div style="display:flex;gap:6px;padding:0 10px 10px"><button class="btn btn-ghost btn-sm" style="flex:1;font-size:11px" onclick="tarjDescargar('+i+')">⬇️ Guardar imagen</button><button class="btn btn-ghost btn-sm" style="flex:1;font-size:11px" onclick="tarjCopiarTexto('+i+')">Aa Solo texto</button></div>';
+    if(esAdmin)h+='<div style="display:flex;gap:4px;padding:0 10px 10px;flex-wrap:wrap">'
+      +'<button class="btn btn-ghost btn-sm" onclick="tarjEditar('+i+')">✏️</button>'
+      +'<button class="btn btn-ghost btn-sm" onclick="tarjMover('+i+',-1)"'+(i===0?' disabled':'')+'>↑</button>'
+      +'<button class="btn btn-ghost btn-sm" onclick="tarjMover('+i+',1)"'+(i===TARJ.length-1?' disabled':'')+'>↓</button>'
+      +'<button class="btn btn-ghost btn-sm" onclick="tarjActiva('+i+')">'+(t.activa===false?'👁 Mostrar':'🙈 Ocultar')+'</button>'
+      +'<button class="btn btn-ghost btn-sm" style="color:#dc2626" onclick="tarjBorrar('+i+')">🗑️</button></div>';
+    h+='</div>';
+  });
+  return h+'</div></div>';
+}
+function tarjFormHTML(){
+  var t=TARJ_EDIT,inp='width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-top:3px';
+  var h='<div style="background:#f8fafc;border:1px dashed #94a3b8;border-radius:10px;padding:12px;margin-bottom:12px">';
+  h+='<div style="font-size:13px;font-weight:700;margin-bottom:8px">'+(t.idx>=0?'Editar oferta':'Nueva oferta')+'</div>';
+  h+='<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">'+(t.foto?'<img src="'+esc(t.foto)+'" alt="" style="width:72px;height:72px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid #e5e7eb">':'')
+    +'<input type="file" accept="image/*" id="tarj-file" style="display:none" onchange="tarjFoto(this)"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'tarj-file\').click()">📷 '+(t.foto?'Cambiar foto':'Subir foto')+'</button><span id="tarj-foto-est" style="font-size:11px;color:var(--muted)"></span></div>';
+  h+='<label style="font-size:12px;color:#475569">Nombre y medidas *<input id="tarj-tit" value="'+esc(t.titulo||'')+'" placeholder="Mini Rack de 2.00*2.00*0.70 (4 niveles)" style="'+inp+'"></label>';
+  h+='<label style="font-size:12px;color:#475569;display:block;margin-top:8px">Descripción<textarea id="tarj-desc" rows="3" placeholder="Soporta 300 kilos por nivel" style="'+inp+';resize:vertical">'+esc(t.desc||'')+'</textarea></label>';
+  h+='<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">'
+    +'<label style="font-size:12px;color:#475569;flex:1;min-width:140px">Texto del precio<input id="tarj-etq" value="'+esc(t.etiqueta||'Oferta en divisas')+'" style="'+inp+'"></label>'
+    +'<label style="font-size:12px;color:#475569;width:110px">Precio $<input id="tarj-pre" type="number" step="0.01" min="0" value="'+(t.precio===''||t.precio==null?'':t.precio)+'" placeholder="570" style="'+inp+'"></label>'
+    +'<label style="font-size:12px;color:#475569;width:150px">Válida hasta (opcional)<input id="tarj-hasta" type="date" value="'+esc(t.hasta||'')+'" style="'+inp+'"></label></div>';
+  h+='<label style="font-size:12px;color:#475569;display:flex;gap:6px;align-items:center;margin-top:8px"><input id="tarj-iva" type="checkbox"'+(t.iva!==false?' checked':'')+'> Agregar "+ iva" al precio</label>';
+  h+='<div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="tarjCancelar()">Cancelar</button><button class="btn btn-green btn-sm" onclick="tarjGuardarForm()">Guardar oferta</button></div>';
+  return h+'</div>';
+}
+function _tarjLeerForm(){
+  var t=TARJ_EDIT;if(!t)return;var g=function(id){var e=document.getElementById(id);return e?e.value:'';};
+  t.titulo=g('tarj-tit').trim();t.desc=g('tarj-desc').trim();t.etiqueta=g('tarj-etq').trim()||'Oferta en divisas';
+  var p=g('tarj-pre').replace(',','.');t.precio=p===''?'':Math.round(parseFloat(p)*100)/100;if(t.precio!==''&&!isFinite(t.precio))t.precio='';
+  t.hasta=g('tarj-hasta');var iv=document.getElementById('tarj-iva');t.iva=iv?iv.checked:true;
+}
+function tarjNueva(){TARJ_EDIT={idx:-1,titulo:'',desc:'',precio:'',etiqueta:'Oferta en divisas',iva:true,foto:'',hasta:'',activa:true};tarjPintar();}
+function tarjEditar(i){var t=TARJ[i];if(!t)return;TARJ_EDIT=Object.assign({},t,{idx:i});tarjPintar();var e=document.getElementById('tarj-box');if(e)e.scrollIntoView({behavior:'smooth'});}
+function tarjCancelar(){TARJ_EDIT=null;tarjPintar();}
+function tarjFoto(inp){
+  var file=inp.files&&inp.files[0];inp.value='';if(!file||!TARJ_EDIT)return;
+  _tarjLeerForm();var est=document.getElementById('tarj-foto-est');if(est)est.textContent='Subiendo foto…';
+  invComprimir(file,function(dataUrl){
+    if(!dataUrl){toast('No se pudo leer esa imagen','err');return;}
+    fetch(VEO_API+'/subir-pdf-orden',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:dataUrl,mediaType:'image/jpeg',nombre:'oferta_'+Date.now().toString(36)})})
+    .then(function(r){return r.json();}).then(function(res){
+      if(res&&res.ok&&res.url){if(TARJ_EDIT){TARJ_EDIT.foto=res.url;tarjPintar();}toast('Foto lista ✓','ok');}
+      else{toast('No se pudo subir: '+((res&&res.error)||'error'),'err');var e2=document.getElementById('tarj-foto-est');if(e2)e2.textContent='';}
+    }).catch(function(){toast('Sin señal — la foto no subió.','err');var e3=document.getElementById('tarj-foto-est');if(e3)e3.textContent='';});
+  });
+}
+function tarjGuardar(msg){
+  var fs=window._firestore;if(!fs||!_db){toast('Sin conexión a la nube','err');return;}
+  fs.setDoc(fs.doc(_db,'veoyoca','precios'),{tarjetas:TARJ,tarjetasAt:Date.now(),tarjetasPor:SESSION?SESSION.nombre:''},{merge:true})
+    .then(function(){if(msg)toast(msg,'ok');}).catch(function(){toast('No pude guardar las ofertas en la nube','err');});
+}
+function tarjGuardarForm(){
+  _tarjLeerForm();var t=TARJ_EDIT;if(!t)return;
+  if(!t.titulo){toast('Escribe el nombre del producto','err');return;}
+  var idx=t.idx;var o={id:t.id||('t'+Date.now().toString(36)),titulo:t.titulo,desc:t.desc,precio:t.precio,etiqueta:t.etiqueta,iva:t.iva,foto:t.foto||'',hasta:t.hasta||'',activa:t.activa!==false};
+  if(idx>=0&&TARJ[idx])TARJ[idx]=o;else TARJ.push(o);
+  TARJ_EDIT=null;tarjPintar();tarjGuardar('Oferta guardada ✓');
+}
+function tarjMover(i,d){var j=i+d;if(j<0||j>=TARJ.length)return;var x=TARJ[i];TARJ[i]=TARJ[j];TARJ[j]=x;tarjPintar();tarjGuardar();}
+function tarjActiva(i){var t=TARJ[i];if(!t)return;t.activa=t.activa===false;tarjPintar();tarjGuardar(t.activa?'Oferta visible para los vendedores':'Oferta oculta');}
+function tarjBorrar(i){var t=TARJ[i];if(!t)return;if(!confirm('¿Borrar la oferta "'+t.titulo+'"?'))return;TARJ.splice(i,1);tarjPintar();tarjGuardar('Oferta borrada');}
+// Dibuja la oferta completa (foto + nombre + descripción + precio) en UNA sola imagen,
+// igual que el mensaje del grupo, para pegarla o reenviarla de una vez.
+function _tarjCargarImg(url){return new Promise(function(ok){if(!url)return ok(null);var im=new Image();im.crossOrigin='anonymous';im.onload=function(){ok(im);};im.onerror=function(){ok(null);};im.src=url;});}
+function tarjImagen(t){
+  return _tarjCargarImg(t.foto).then(function(im){
+    var W=900,P=40,cv=document.createElement('canvas'),cx=cv.getContext('2d');
+    function partir(txt,font){cx.font=font;var out=[];String(txt||'').split('\n').forEach(function(par){var w=par.split(' '),l='';w.forEach(function(p){var n=l?l+' '+p:p;if(cx.measureText(n).width>W-2*P&&l){out.push(l);l=p;}else l=n;});out.push(l);});return out;}
+    var fT='bold 40px Arial',fD='36px Arial',fP='bold 40px Arial',fH='28px Arial';
+    var lt=partir(t.titulo,fT),ld=t.desc?partir(t.desc,fD):[],tienePre=t.precio!==''&&t.precio!=null;
+    var lp=tienePre?partir((t.etiqueta||'Oferta en divisas')+': '+_tarjPrecio(t.precio)+'$'+(t.iva!==false?' + iva':''),fP):[];
+    var hImg=im?Math.round(W*Math.min(im.height/im.width,1.1)):0;
+    var H=hImg+P+lt.length*50+(ld.length?12+ld.length*46:0)+(lp.length?40+lp.length*50:0)+(t.hasta?50:0)+P;
+    cv.width=W;cv.height=H;cx.fillStyle='#efeae2';cx.fillRect(0,0,W,H);
+    if(im){cx.fillStyle='#fff';cx.fillRect(0,0,W,hImg);var s=Math.min(W/im.width,hImg/im.height),iw=im.width*s,ih=im.height*s;cx.drawImage(im,(W-iw)/2,(hImg-ih)/2,iw,ih);}
+    var y=hImg+P+36;cx.fillStyle='#111';cx.textBaseline='alphabetic';
+    cx.font=fT;lt.forEach(function(l){cx.fillText(l,P,y);y+=50;});
+    if(ld.length){y+=12;cx.font=fD;ld.forEach(function(l){cx.fillText(l,P,y);y+=46;});}
+    if(lp.length){y+=40;cx.font=fP;lp.forEach(function(l){cx.fillText(l,P,y);y+=50;});}
+    if(t.hasta){cx.font=fH;cx.fillStyle='#b45309';cx.fillText('Válida hasta el '+_tarjDM(t.hasta),P,y+4);}
+    return new Promise(function(ok){try{cv.toBlob(function(b){ok(b);},'image/png');}catch(e){ok(null);}});
+  });
+}
+// Copia la oferta entera como imagen (y el texto, para apps que prefieren texto).
+function tarjCopiar(i){
+  var t=TARJ[i];if(!t)return;var txt=tarjTexto(t);
+  if(!(window.ClipboardItem&&navigator.clipboard&&navigator.clipboard.write)){copiarAlPortapapeles(txt,'Texto copiado');return;}
+  var pb=tarjImagen(t).then(function(b){if(!b)throw new Error('sin imagen');return b;});
+  navigator.clipboard.write([new ClipboardItem({'image/png':pb,'text/plain':new Blob([txt],{type:'text/plain'})})])
+    .then(function(){toast('Oferta copiada ✓ Pégala en el chat del cliente','ok');})
+    .catch(function(){copiarAlPortapapeles(txt,'Solo se pudo copiar el texto');});
+}
+function tarjCopiarTexto(i){var t=TARJ[i];if(t)copiarAlPortapapeles(tarjTexto(t),'Texto copiado');}
+// Descarga la imagen completa (para reenviarla desde la galería del teléfono).
+function tarjDescargar(i){
+  var t=TARJ[i];if(!t)return;
+  tarjImagen(t).then(function(b){if(!b){toast('No pude armar la imagen','err');return;}var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='oferta-'+(t.titulo||'veoyoca').replace(/[^a-z0-9]+/gi,'-').slice(0,40)+'.png';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},2000);});
+}
+// En el teléfono abre "Compartir" con la foto y el texto (WhatsApp lo recibe junto).
+// Si el navegador no puede compartir archivos: copia el texto y abre WhatsApp con texto + enlace de la foto.
+function tarjEnviar(i){
+  var t=TARJ[i];if(!t)return;var txt=tarjTexto(t);
+  var sinArchivo=function(){copiarAlPortapapeles(txt,'Texto copiado');window.open('https://wa.me/?text='+encodeURIComponent(txt+(t.foto?'\n'+t.foto:'')),'_blank');};
+  if(!t.foto||!navigator.canShare){sinArchivo();return;}
+  fetch(t.foto).then(function(r){return r.blob();}).then(function(b){
+    var f=new File([b],'oferta-veoyoca.jpg',{type:b.type||'image/jpeg'});
+    if(!navigator.canShare({files:[f]})){sinArchivo();return;}
+    copiarAlPortapapeles(txt,'Texto copiado');
+    return navigator.share({files:[f],text:txt}).catch(function(e){if(e&&e.name!=='AbortError')sinArchivo();});
+  }).catch(sinArchivo);
 }
 // =================== FIN LISTA DE PRECIOS ===================
 function renderCotizar(c){
@@ -1377,7 +1538,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v142 · Ficha del cliente: plano 3D, foto realista y video para enviar por WhatsApp';
+var APP_VERSION='v143 · Lista de precios: ofertas con foto para enviar al cliente';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
