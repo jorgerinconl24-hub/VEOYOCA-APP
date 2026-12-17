@@ -1568,7 +1568,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v145 · Solo listado: los más pedidos y ofertas salen de primero';
+var APP_VERSION='v146 · Pedidos INV de inventario fuera de Finanzas';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2832,7 +2832,7 @@ function campPanelHTML(){
   var todos=getClientes().filter(function(cl){var t=_creacionTS(cl);return t&&t>=iniTS&&t<finTS;});
   var vends={};todos.forEach(function(cl){vends[cl.vendedor||'Sin asignar']=1;});
   var cls=CAMP_VEND?todos.filter(function(cl){return (cl.vendedor||'Sin asignar')===CAMP_VEND;}):todos;
-  var mapaPed={};(DB.pedidos||[]).forEach(function(p){if(p.estatus==='ANULADO')return;var n=_statNroP(p.numero);var m=parseFloat(p.monto||0);if(n&&m>0)mapaPed[n]=m;});
+  var mapaPed={};(DB.pedidos||[]).forEach(function(p){if(p.estatus==='ANULADO'||pedidoInterno(p))return;var n=_statNroP(p.numero);var m=parseFloat(p.monto||0);if(n&&m>0)mapaPed[n]=m;});
   var lista=campLista(),filas={},orden=[];
   lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0};orden.push(x.nombre);});
   var SIN='SIN CAMPAÑA';
@@ -3411,7 +3411,7 @@ function pedidoPagadoPorEntregar(p){
 // Pedido ENTREGADO con monto que todavía tiene saldo por cobrar (o que no
 // tiene cuenta en Finanzas). Solo lo usa el filtro del administrador.
 function saldoPorCobrarPedido(p){
-  if(p.estatus!=='ENTREGADO')return 0;
+  if(p.estatus!=='ENTREGADO'||pedidoInterno(p))return 0;
   var m=parseFloat(p.monto||0);if(!(m>0))return 0;
   var cr=(typeof cobrarDePedido==='function')?cobrarDePedido(p.numero):null;
   if(!cr)return m;
@@ -3421,7 +3421,7 @@ function saldoPorCobrarPedido(p){
 // Saldo por cobrar de cualquier pedido (entregado o no), sin anulados.
 // Sin cuenta en Finanzas se toma el monto completo.
 function saldoPedido(p){
-  if(p.estatus==='ANULADO'||p.anulado)return 0;
+  if(p.estatus==='ANULADO'||p.anulado||pedidoInterno(p))return 0;
   var m=parseFloat(p.monto||0);if(!(m>0))return 0;
   var cr=(typeof cobrarDePedido==='function')?cobrarDePedido(p.numero):null;
   if(!cr)return m;
@@ -3451,7 +3451,7 @@ function aplicarFiltroCobrados(){
   if(!(SESSION&&SESSION.rol==='admin')){el.innerHTML='';return;}
   var b=(document.getElementById('h-buscar')||{value:''}).value.toLowerCase();
   var lista=DB.pedidos.filter(function(p){
-    if(p.estatus!=='ENTREGADO'||p.anulado)return false;
+    if(p.estatus!=='ENTREGADO'||p.anulado||pedidoInterno(p))return false;
     if(!(parseFloat(p.monto||0)>0))return false;
     var cr=(typeof cobrarDePedido==='function')?cobrarDePedido(p.numero):null;
     if(!cr||!finPagado(cr))return false;
@@ -3937,7 +3937,9 @@ function cardHTML(p,conEntregar){
   h+=transporteChipHTML(p);
   if(SESSION&&SESSION.rol==='admin'&&pedidoVersionOriginal(p))h+='<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:7px 9px;margin-top:6px;font-size:12px;color:#9a3412">⚠️ Quedó cargado el <b>desglose a mano</b> en vez del pedido con montos.<div style="margin-top:6px"><button class="btn btn-dark btn-sm" onclick="event.stopPropagation();restaurarPedidoOriginalUI(\''+p.id+'\')">↩️ Restaurar pedido original</button></div></div>';
   h+='<div class="card-desc">'+(p.descripcion||'')+'</div></div>'+badgeHTML(p)+'</div><div class="card-foot">';
-  if(SESSION.rol==='admin'&&parseFloat(p.monto||0)>0){
+  if(SESSION.rol==='admin'&&pedidoInterno(p)&&parseFloat(p.monto||0)>0){
+    h+='<div style="font-size:11px;color:#64748b;font-weight:600;margin-top:3px">\uD83C\uDFF7\uFE0F Compra para inventario \u00B7 costo $'+fmtMoney(p.monto)+'</div>';
+  }else if(SESSION.rol==='admin'&&parseFloat(p.monto||0)>0){
     var _cr=(typeof cobrarDePedido==='function')?cobrarDePedido(p.numero):null;
     var _sal=_cr?finSaldo(_cr):parseFloat(p.monto);
     var _exc=_cr?finExcedente(_cr):0;
@@ -3955,7 +3957,7 @@ function cardHTML(p,conEntregar){
   if(SESSION.rol==='admin'){
     var _crA=cuentaAbonosDePedido(p.numero);
     if(_crA&&(_crA.abonos||[]).length)h+='<button class="btn btn-ghost btn-sm" onclick="verAbonosPedido(\''+pid+'\')">🧾 Abonos ('+_crA.abonos.length+')</button>';
-    if(p.estatus!=='ANULADO'&&parseFloat(p.monto||0)>0&&(p.numero||'').toString().trim()&&!(_crA&&finPagado(_crA)))h+='<button class="btn btn-ghost btn-sm" onclick="pedidoAbonoAbrir(\''+pid+'\')">💰 Registrar abono</button>';
+    if(p.estatus!=='ANULADO'&&!pedidoInterno(p)&&parseFloat(p.monto||0)>0&&(p.numero||'').toString().trim()&&!(_crA&&finPagado(_crA)))h+='<button class="btn btn-ghost btn-sm" onclick="pedidoAbonoAbrir(\''+pid+'\')">💰 Registrar abono</button>';
   }
   if(puedeAnular()){if(p.estatus==='ANULADO')h+='<button class="btn btn-ghost btn-sm" style="color:#16a34a" onclick="reactivarPedido(\''+pid+'\')">↩️ Reactivar</button>';else h+='<button class="btn btn-ghost btn-sm" style="color:#dc2626" onclick="anularPedido(\''+pid+'\')">🚫 Anular</button>';}
   if(conEntregar&&p.estatus!=='ENTREGADO'&&p.estatus!=='ANULADO'){h+='<input type="text" id="nota-'+pid+'" placeholder="Nota de entrega..."><button class="btn btn-green btn-sm" data-entregar="'+pid+'">Entregar</button>';}
@@ -6054,6 +6056,7 @@ function ecCuentas(){
   cobrar.forEach(function(r){
     var n=finNumPedido(r.pedidoNum),p=n?mapa[n]:null;
     if(p&&p.estatus==='ANULADO')return;
+    if((p&&pedidoInterno(p))||numPedidoInterno(r.pedidoNum))return;
     if(n)vistos[n]=true;
     var total=finNum(r.monto),abs=ecAbonosOrdenados(r);
     if(!total&&!abs.length)return;
@@ -6062,7 +6065,7 @@ function ecCuentas(){
   });
   (DB.pedidos||[]).forEach(function(p){
     var n=finNumPedido(p.numero);
-    if(!n||vistos[n]||p.estatus==='ANULADO')return;
+    if(!n||vistos[n]||p.estatus==='ANULADO'||pedidoInterno(p))return;
     if(p.lecturaPdf&&p.estatus==='ENTREGADO')return;   // viejo llenado desde su PDF: no se sabe si se debe
     var m=pedidoACobrar(p);
     if(m<=0)return;
@@ -7851,7 +7854,11 @@ function finDB(){
 }
 function finNum(v){var n=parseFloat(String(v==null?'':v).replace(',','.'));return isNaN(n)?0:n;}
 // Lo que se le cobra al cliente: la base imponible. El total con IVA, solo si no hay base.
-function pedidoACobrar(p){return finNum(p.monto)||finNum(p.totalOperacion);}
+// Pedido interno de VEOYOCA (compra para inventario, INV-####): no se le cobra a nadie,
+// asi que no entra en estados de cuenta, por cobrar, ingresos ni rentabilidad.
+function pedidoInterno(p){return !!(p&&(p.interno||p.pedidoInventario||/^INV-/i.test(String(p.numero||''))));}
+function numPedidoInterno(n){return /^INV-/i.test(String(n||'').trim());}
+function pedidoACobrar(p){if(pedidoInterno(p))return 0;return finNum(p.monto)||finNum(p.totalOperacion);}
 function finAbonado(r){return (r.abonos||[]).reduce(function(t,a){return t+finNum(a.m);},0);}
 function finSaldo(r){return Math.round((finNum(r.monto)-finAbonado(r))*100)/100;}
 function finPagado(r){return finSaldo(r)<=0.009;}
@@ -8245,7 +8252,7 @@ var FIN_ENTREG=false;
 function finNumPedido(v){return String(v==null?'':v).trim().replace(/^0+/,'');}
 function finEntregadosPorCobrar(){
   var entregados={};
-  (DB.pedidos||[]).forEach(function(p){if(p.estatus==='ENTREGADO'&&finNumPedido(p.numero))entregados[finNumPedido(p.numero)]=p;});
+  (DB.pedidos||[]).forEach(function(p){if(p.estatus==='ENTREGADO'&&!pedidoInterno(p)&&finNumPedido(p.numero))entregados[finNumPedido(p.numero)]=p;});
   var cuentas=finLista('cobrar').filter(function(r){return entregados[finNumPedido(r.pedidoNum)]&&finSaldo(r)>0.009;});
   var conCuenta={};
   finLista('cobrar').forEach(function(r){conCuenta[finNumPedido(r.pedidoNum)]=true;});
@@ -8403,6 +8410,7 @@ function finIngresosMes(){
     if(!d){sinFecha++;return;}
     if(ingMesKey(d)!==k)return;
     if(p.estatus==='ANULADO'){anulados++;return;}
+    if(pedidoInterno(p))return;   // compra para inventario: no es ingreso
     lista.push({p:p,d:d});
   });
   lista.sort(function(x,y){return y.d-x.d;});
@@ -8455,7 +8463,7 @@ function finIngresosMes(){
 // Costo = lo que se le debe/pago a proveedores + gastos cargados al pedido.
 function finRentabilidad(){
   var mapa={};
-  function slot(n){var k=String(n||'').trim();if(!k)return null;if(!mapa[k])mapa[k]={num:k,venta:0,costo:0,gasto:0,cobrado:0,pagado:0,cliente:''};return mapa[k];}
+  function slot(n){var k=String(n||'').trim();if(!k||numPedidoInterno(k))return null;if(!mapa[k])mapa[k]={num:k,venta:0,costo:0,gasto:0,cobrado:0,pagado:0,cliente:''};return mapa[k];}
   // La venta se mide en BASE IMPONIBLE: el IVA no es ganancia, es un
   // impuesto que se recauda y se entrega. Meterlo inflaria el margen.
   finLista('cobrar').forEach(function(r){var m=slot(r.pedidoNum);if(!m)return;m.venta+=finNum(r.base||r.monto);m.cobrado+=finAbonado(r);if(!m.cliente)m.cliente=r.cliente||'';});
@@ -8581,7 +8589,7 @@ function cobrarDePedido(num){
   return finLista('cobrar').find(function(r){return String(r.pedidoNum||'').trim()===n&&r.origen==='pedido';});
 }
 function cobrarDesdePedido(p){
-  if(!p)return;
+  if(!p||pedidoInterno(p))return;
   var base=parseFloat(p.monto||0)||0;
   var total=parseFloat(p.totalOperacion||0)||0;
   // Se cobra la base imponible; el IVA queda guardado aparte. Si no hay base,
