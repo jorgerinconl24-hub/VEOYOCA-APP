@@ -1568,7 +1568,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v146 · Pedidos INV de inventario fuera de Finanzas';
+var APP_VERSION='v147 · Tipos de negocio más preguntados en Estadísticas';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2511,6 +2511,71 @@ function cotUIstats(){
   b+='</div>';
   PN.ciudades=b;
 
+  // 7b) TIPOS DE NEGOCIO MÁS PREGUNTADOS (columna "Tipo de negocio" del CRM).
+  // Se agrupan sin importar mayúsculas, acentos ni espacios de más; vacío = "Sin tipo".
+  function _tnKey(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9Ñ ]+/g,' ').replace(/\s+/g,' ').trim();}
+  var tnMap={},tnSinTot=0,tnSinSem=0;
+  clientes.forEach(function(cl){
+    var orig=String(cl.tipoNegocio||'').trim().toUpperCase().replace(/\s+/g,' ');
+    var k=_tnKey(orig);var esSem=!!last7set[cl.fechaCreacion||''];
+    if(!k){tnSinTot++;if(esSem)tnSinSem++;return;}
+    if(!tnMap[k])tnMap[k]={n:0,sem:0,formas:{}};
+    tnMap[k].n++;if(esSem)tnMap[k].sem++;tnMap[k].formas[orig]=(tnMap[k].formas[orig]||0)+1;
+  });
+  function _tnNombre(o){var best='',bn=-1;Object.keys(o.formas).forEach(function(f){if(o.formas[f]>bn){bn=o.formas[f];best=f;}});return best;}
+  var tnArr=Object.keys(tnMap).map(function(k){var o=tnMap[k];return {k:k,t:_tnNombre(o),n:o.n,sem:o.sem};}).sort(function(a,b){return b.sem-a.sem||b.n-a.n||a.t.localeCompare(b.t);});
+  var tnSemTot=tnArr.reduce(function(s,x){return s+x.sem;},0)+tnSinSem;
+  var tnTotTot=tnArr.reduce(function(s,x){return s+x.n;},0);
+  var maxTn=tnArr.reduce(function(m,x){return Math.max(m,x.sem||0);},0)||1;
+  b=tablaAbrir('🏪 Tipos de negocio más preguntados — esta semana: '+tnSemTot+' nuevos');
+  if(!tnArr.length)b+='<div style="font-size:12px;color:var(--muted)">Aún no hay clientes con tipo de negocio registrado.</div>';
+  else{
+    b+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:340px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Tipo de negocio</th><th style="padding:6px 4px;text-align:right">Esta semana</th><th style="padding:6px 4px;text-align:right">Total</th><th style="padding:6px 4px;text-align:right">%</th><th style="padding:6px 4px;width:30%"></th></tr></thead><tbody>';
+    tnArr.slice(0,40).forEach(function(x){
+      var destaca=x.sem>0;
+      b+='<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px'+(destaca?';font-weight:700':'')+'">'+esc(x.t)+'</td>'
+        +'<td style="padding:6px 4px;text-align:right;font-weight:700;color:'+(destaca?'#7e22ce':'var(--muted)')+'">'+x.sem+'</td>'
+        +'<td style="padding:6px 4px;text-align:right;font-weight:600">'+x.n+'</td>'
+        +'<td style="padding:6px 4px;text-align:right;color:var(--muted)">'+(tnTotTot?Math.round(x.n*100/tnTotTot):0)+'%</td>'
+        +'<td style="padding:6px 4px"><div style="height:12px;border-radius:6px;background:#7e22ce;width:'+Math.round((x.sem/maxTn)*100)+'%;min-width:'+(x.sem>0?'6px':'0')+'"></div></td></tr>';
+    });
+    if(tnSinTot)b+='<tr style="border-bottom:1px solid #eee;color:var(--muted)"><td style="padding:6px 4px;font-style:italic">Sin tipo</td><td style="padding:6px 4px;text-align:right">'+tnSinSem+'</td><td style="padding:6px 4px;text-align:right">'+tnSinTot+'</td><td></td><td></td></tr>';
+    b+='</tbody></table>';
+    if(tnArr.length>40)b+='<div style="font-size:11px;color:var(--muted);margin-top:6px">Mostrando los 40 tipos más preguntados.</div>';
+    b+='<div style="font-size:11px;color:#94a3b8;margin-top:6px">"Esta semana" = clientes nuevos de los últimos 7 días; "Total" = acumulado de todo el CRM. El % es sobre los clientes que tienen tipo de negocio. "Sin tipo" = clientes con la columna vacía.</div>';
+  }
+  b+='</div>';
+  var semTn={};
+  clientes.forEach(function(cl){
+    var ts=_creacionTS(cl);if(!ts)return;
+    var wk=_lunesSem(new Date(ts)),key=wk.getTime();
+    if(!semTn[key])semTn[key]={ini:wk,tn:{},total:0};
+    semTn[key].total++;
+    var orig=String(cl.tipoNegocio||'').trim().toUpperCase().replace(/\s+/g,' ');var k=_tnKey(orig);
+    if(k){var nom=(tnMap[k]&&_tnNombre(tnMap[k]))||orig;semTn[key].tn[nom]=(semTn[key].tn[nom]||0)+1;}
+  });
+  var semTnArr=Object.keys(semTn).map(function(k){var s=semTn[k];var top=Object.keys(s.tn).map(function(c){return {c:c,n:s.tn[c]};}).sort(function(a,b){return b.n-a.n;});return {ini:s.ini,total:s.total,top:top};}).sort(function(a,b){return b.ini.getTime()-a.ini.getTime();});
+  b+=tablaAbrir('🏆 Tipo de negocio top por semana');
+  if(!semTnArr.length)b+='<div style="font-size:12px;color:var(--muted)">Aún no hay clientes con fecha para agrupar por semana.</div>';
+  else{
+    var iniHoyTn=_lunesSem(new Date()).getTime();
+    b+='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:360px"><thead><tr style="text-align:left;border-bottom:2px solid #111"><th style="padding:6px 4px">Semana</th><th style="padding:6px 4px">Tipos top</th><th style="padding:6px 4px;text-align:right">Total</th></tr></thead><tbody>';
+    semTnArr.slice(0,16).forEach(function(x){
+      var fin=new Date(x.ini.getTime()+6*86400000);
+      var esSemHoy=x.ini.getTime()===iniHoyTn;
+      var tops=x.top.slice(0,3).map(function(t,i){return (i===0?'<b>'+esc(t.c)+' ('+t.n+')</b>':esc(t.c)+' ('+t.n+')');}).join(' · ');
+      if(x.top.length>3)tops+=' · +'+(x.top.length-3);
+      b+='<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;white-space:nowrap'+(esSemHoy?';font-weight:700;color:#166534':'')+'">'+_fmtDM(x.ini)+' – '+_fmtDM(fin)+(esSemHoy?' · ESTA':'')+'</td>'
+        +'<td style="padding:6px 4px">'+(tops||'<span style="color:var(--muted)">sin tipo</span>')+'</td>'
+        +'<td style="padding:6px 4px;text-align:right;font-weight:700">'+x.total+'</td></tr>';
+    });
+    b+='</tbody></table>';
+    if(semTnArr.length>16)b+='<div style="font-size:11px;color:var(--muted);margin-top:6px">Mostrando las 16 semanas más recientes.</div>';
+    b+='<div style="font-size:11px;color:#94a3b8;margin-top:6px">Cada semana va de lunes a domingo. "Total" = clientes nuevos de esa semana; en negrita el tipo de negocio más preguntado.</div>';
+  }
+  b+='</div>';
+  PN.tiposnegocio=b;
+
   // 8) CLIENTES NUEVOS POR DÍA
   var porDia={};
   clientes.forEach(function(cl){var f=(cl.fechaCreacion||'').trim();if(!f){var ts=_creacionTS(cl);if(ts)f=new Date(ts).toLocaleDateString('es-VE',{day:'2-digit',month:'2-digit',year:'numeric'});}if(!f)return;porDia[f]=(porDia[f]||0)+1;});
@@ -2639,7 +2704,7 @@ function cotUIstats(){
   // ── SELECTOR (chips) ─────────────────────────────────────────
   var chips=[['resumen','📊 Resumen'],['embudo','🔻 Embudo'],['sinatender','🔴 Sin atender']];
   if(esDuenoJorge())chips.push(['atencion','⏱ Atención']);
-  chips=chips.concat([['objeciones','🚫 Por qué no compran'],['fuentes','📣 Fuentes'],['campanas','📢 Campañas Meta'],['ciudades','🏙️ Ciudades'],['pordia','🗓️ Por día'],['preguntados','❓ Preguntados'],['cotizados','🔝 Cotizados'],['cerrados','✅ Más vendidos'],['topmes','📈 Top productos por mes'],['cotizbot','🏗️ Cotizaciones bot'],['vendedores','🧑‍💼 Vendedores'],['pedidos','🚚 Pedidos']]);
+  chips=chips.concat([['objeciones','🚫 Por qué no compran'],['fuentes','📣 Fuentes'],['campanas','📢 Campañas Meta'],['ciudades','🏙️ Ciudades'],['tiposnegocio','🏪 Tipos de negocio'],['pordia','🗓️ Por día'],['preguntados','❓ Preguntados'],['cotizados','🔝 Cotizados'],['cerrados','✅ Más vendidos'],['topmes','📈 Top productos por mes'],['cotizbot','🏗️ Cotizaciones bot'],['vendedores','🧑‍💼 Vendedores'],['pedidos','🚚 Pedidos']]);
   var keysSet={};chips.forEach(function(c){keysSet[c[0]]=true;});
   if(!keysSet[STAT_SEL])STAT_SEL='resumen';
 
