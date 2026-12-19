@@ -1569,7 +1569,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v149 · QR de inventario: escanear, ficha y movimientos';
+var APP_VERSION='v150 · Muebles por piezas: armables y despacho escaneando';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -7244,11 +7244,12 @@ function invCatMoverUb(id,destUb){
 function invValorTotal(){var v=0;invDB().items.forEach(function(it){v+=invStockItem(it.id)*invNum(it.costo);});return v;}
 function invMovsRecientes(itemId,dias){var lim=Date.now()-dias*86400000,s=0;invDB().movs.forEach(function(mv){if(mv.itemId===itemId&&mv.tipo==='SALIDA'&&(mv.ts||0)>=lim)s+=invNum(mv.cant);});return s;}
 function renderInventario(c){
-  var modos=[['existencias','📦 Existencias'],['conteo','📋 Conteo'],['movimientos','🔄 Movimientos'],['catalogo','🗂️ Catálogo'],['ubicaciones','🏬 Ubicaciones'],['ia','🤖 IA']];
+  var modos=[['existencias','📦 Existencias'],['conteo','📋 Conteo'],['movimientos','🔄 Movimientos'],['muebles','🧩 Muebles'],['catalogo','🗂️ Catálogo'],['ubicaciones','🏬 Ubicaciones'],['ia','🤖 IA']];
   var h='<div class="section-pad" style="padding-bottom:0"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+modos.map(function(m){return '<button class="btn '+(INV_MODO===m[0]?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1;min-width:88px" onclick="invSetModo(\''+m[0]+'\')">'+m[1]+'</button>';}).join('')+'</div><button class="btn btn-blue" style="width:100%;margin-bottom:8px;padding:12px;font-size:15px" onclick="invQrEscanear()">📷 Escanear QR</button></div>';
   if(INV_MODO==='existencias')h+=invRenderExistencias();
   else if(INV_MODO==='conteo')h+=invRenderConteo();
   else if(INV_MODO==='movimientos')h+=invRenderMovs();
+  else if(INV_MODO==='muebles')h+=invRenderMuebles();
   else if(INV_MODO==='catalogo')h+=invRenderCatalogo();
   else if(INV_MODO==='ubicaciones')h+=invRenderUbicaciones();
   else if(INV_MODO==='ia')h+=invRenderIA();
@@ -7588,6 +7589,8 @@ function invQrFicha(itemId,ubSel){
   h+='<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">'+invThumb(it,72)+'<div><div style="font-size:28px;font-weight:800;line-height:1">'+invFmt(total)+' <span style="font-size:13px;font-weight:600;color:#64748b">'+esc(it.um||'u')+' en total</span></div><div style="font-size:11px;color:#94a3b8;margin-top:4px">ID '+esc(it.id)+(it.sku?' · '+esc(it.sku):'')+'</div></div></div>';
   h+='<div class="sec-label">Dónde está</div>';
   inv.ubicaciones.forEach(function(u){var q=s[u.id]||0;h+='<div style="display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid #f1f5f9;font-size:13px"><span>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+'</span><b style="color:'+(q>0?'#0f172a':q<0?'#dc2626':'#94a3b8')+'">'+invFmt(q)+'</b></div>';});
+  var _rcs=invRcDe(itemId);
+  if(_rcs.length)h+='<div class="sec-label" style="margin-top:12px">Forma parte de</div>'+_rcs.map(function(r){var c=r.componentes.find(function(x){return x.itemId===itemId;});return '<div onclick="invRcVer(\''+r.id+'\')" style="display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer"><span>🧩 '+esc(r.nombre)+'</span><span style="color:#64748b">'+invFmt(c.cant)+' por mueble</span></div>';}).join('');
   // Registrar movimiento
   var ubOpts=function(sel){return inv.ubicaciones.map(function(u){return '<option value="'+u.id+'"'+(u.id===sel?' selected':'')+'>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+' ('+invFmt(s[u.id]||0)+')</option>';}).join('');};
   h+='<div class="sec-label" style="margin-top:12px">Registrar movimiento</div>';
@@ -7689,6 +7692,142 @@ function invQrEtiqueta(tipo,id){
   };
   if(window.qrcode)pintar();
   else{var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';s.onload=pintar;s.onerror=function(){w.close();toast('No se pudo generar el QR. Revisa la conexión.','err');};document.head.appendChild(s);}
+}
+// ═══════════════════════════════════════════════════════════
+// MUEBLES POR PIEZAS (recetas) — v150
+// Un mueble (ej. Pirámide central nacional 1.80x1.20) se arma con varias
+// piezas del inventario (parales, paños, chambranas, coronas...). Cada TIPO
+// de pieza tiene su QR. Una misma pieza puede estar en varios muebles.
+// Con la receta la app calcula cuántos muebles completos se pueden armar y,
+// al despachar, pide escanear cada pieza para no cargar una equivocada.
+// Se guarda en DB.inv.recetas = [{id,nombre,componentes:[{itemId,cant}]}].
+// ═══════════════════════════════════════════════════════════
+var INV_RC_EDIT=null,INV_RC_DESP=null;
+function invRecetas(){var inv=invDB();if(!Array.isArray(inv.recetas))inv.recetas=[];return inv.recetas;}
+function invReceta(id){return invRecetas().find(function(r){return r.id===id;});}
+function invRcStock(itemId,ub){return ub?invStockEn(itemId,ub):invStockItem(itemId);}
+// Cuántos muebles completos alcanzan y cuál pieza limita
+function invRcArmables(r,ub){
+  var comps=(r.componentes||[]).filter(function(c){return invItem(c.itemId)&&invNum(c.cant)>0;});
+  if(!comps.length)return {n:0,limita:null};
+  var min=Infinity,lim=null;
+  comps.forEach(function(c){var k=Math.floor(Math.max(0,invRcStock(c.itemId,ub))/invNum(c.cant));if(k<min){min=k;lim=c;}});
+  return {n:min===Infinity?0:min,limita:lim};
+}
+function invRcDe(itemId){return invRecetas().filter(function(r){return (r.componentes||[]).some(function(c){return c.itemId===itemId;});});}
+function invRenderMuebles(){
+  var rs=invRecetas().slice().sort(function(a,b){return (a.nombre||'').localeCompare(b.nombre||'');});
+  var h='<div class="section-pad" style="padding-top:0">';
+  h+='<div style="font-size:12px;color:#64748b;margin-bottom:8px">Cada mueble se arma con piezas del inventario. Aquí ves cuántos completos puedes armar y despachas escaneando cada pieza.</div>';
+  if(invCtEsAdmin())h+='<button class="btn btn-green btn-sm" style="margin-bottom:10px" onclick="invRcAbrir()">➕ Nuevo mueble</button>';
+  if(!rs.length)return h+'<div class="empty"><div class="empty-icon">🧩</div>Todavía no hay muebles armados por piezas.'+(invCtEsAdmin()?' Crea el primero con ➕ Nuevo mueble.':'')+'</div></div>';
+  rs.forEach(function(r){
+    var a=invRcArmables(r),lim=a.limita&&invItem(a.limita.itemId);
+    h+='<div class="card" style="margin-bottom:8px;padding:10px 12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="flex:1"><div style="font-size:14px;font-weight:700">'+esc(r.nombre)+'</div><div style="font-size:11px;color:#64748b">'+(r.componentes||[]).length+' tipos de pieza'+(lim?' · limita: '+esc(lim.nombre):'')+'</div></div><div style="text-align:center"><div style="font-size:24px;font-weight:800;color:'+(a.n>0?'#16a34a':'#dc2626')+'">'+a.n+'</div><div style="font-size:10px;color:#64748b">se arman</div></div></div>';
+    h+='<div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-blue btn-sm" style="flex:1" onclick="invRcDespAbrir(\''+r.id+'\')">📤 Despachar</button><button class="btn btn-ghost btn-sm" style="flex:1" onclick="invRcVer(\''+r.id+'\')">Ver piezas</button>'+(invCtEsAdmin()?'<button class="btn btn-ghost btn-sm" onclick="invRcAbrir(\''+r.id+'\')">✏️</button>':'')+'</div></div>';
+  });
+  return h+'</div>';
+}
+function invRcVer(id){
+  var r=invReceta(id);if(!r)return;var a=invRcArmables(r);
+  var h='<div class="sheet-head"><h2>🧩 '+esc(r.nombre)+'</h2><button class="sheet-close" onclick="cerrarModal(\'modal-inv\')">✕</button></div><div class="sheet-body">';
+  h+='<div style="font-size:13px;margin-bottom:8px">Con el stock de hoy se arman <b>'+a.n+'</b>.</div>';
+  invDB().ubicaciones.forEach(function(u){var k=invRcArmables(r,u.id).n;h+='<div style="font-size:12px;color:#64748b">'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+': <b>'+k+'</b></div>';});
+  h+='<div class="sec-label" style="margin-top:10px">Piezas por mueble</div>';
+  (r.componentes||[]).forEach(function(c){var it=invItem(c.itemId);var st=invStockItem(c.itemId);var alc=Math.floor(Math.max(0,st)/invNum(c.cant));
+    h+='<div onclick="invQrFicha(\''+c.itemId+'\')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer"><span><b>'+invFmt(c.cant)+' ×</b> '+esc(it?it.nombre:'(pieza borrada)')+'</span><span style="white-space:nowrap;color:'+(alc===a.n?'#dc2626':'#64748b')+'">'+invFmt(st)+' hay</span></div>';});
+  h+='</div><div class="sheet-foot"><button class="btn btn-ghost" onclick="cerrarModal(\'modal-inv\')">Cerrar</button><button class="btn btn-blue" onclick="invRcDespAbrir(\''+r.id+'\')">📤 Despachar</button></div>';
+  invModal(h);
+}
+// ── Crear / editar receta (solo admin) ──
+function invRcAbrir(id){
+  var r=id?invReceta(id):null;
+  INV_RC_EDIT={id:r?r.id:'',nombre:r?r.nombre:'',componentes:r?JSON.parse(JSON.stringify(r.componentes||[])):[]};
+  invRcPintarEdit();
+}
+function invRcPintarEdit(){
+  var e=INV_RC_EDIT;
+  var h='<div class="sheet-head"><h2>'+(e.id?'Editar mueble':'Nuevo mueble')+'</h2><button class="sheet-close" onclick="cerrarModal(\'modal-inv\')">✕</button></div><div class="sheet-body">';
+  h+='<div class="sfield"><label>Nombre del mueble *</label><input type="text" id="rc-nombre" value="'+esc(e.nombre)+'" placeholder="Ej: Pirámide central nacional blanca 1.80x1.20x0.77" oninput="INV_RC_EDIT.nombre=this.value"></div>';
+  h+='<div class="sec-label">Piezas de UN mueble</div>';
+  if(!e.componentes.length)h+='<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Agrega las piezas: búscalas abajo o escanea su QR.</div>';
+  e.componentes.forEach(function(c,i){var it=invItem(c.itemId);h+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><input type="number" step="any" min="0" value="'+esc(c.cant)+'" style="width:64px" onchange="INV_RC_EDIT.componentes['+i+'].cant=invNum(this.value)"><div style="flex:1;font-size:13px">'+esc(it?it.nombre:'(pieza borrada)')+'</div><button class="btn btn-ghost btn-sm" onclick="INV_RC_EDIT.componentes.splice('+i+',1);invRcPintarEdit()">✕</button></div>';});
+  h+='<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="rc-busca" placeholder="Buscar pieza (paral, paño, chambrana…)" oninput="invRcBuscar(this.value)" style="flex:1"><button class="btn btn-ghost btn-sm" onclick="invRcEscanearPieza()">📷</button></div><div id="rc-res"></div>';
+  h+='</div><div class="sheet-foot">'+(e.id?'<button class="btn btn-red" onclick="invRcBorrar(\''+e.id+'\')">Eliminar</button>':'')+'<button class="btn btn-ghost" onclick="cerrarModal(\'modal-inv\')">Cancelar</button><button class="btn btn-blue" onclick="invRcGuardar()">Guardar</button></div>';
+  invModal(h);
+}
+function invRcBuscar(t){
+  var el=document.getElementById('rc-res');if(!el)return;t=String(t||'').toLowerCase().trim();
+  if(t.length<2){el.innerHTML='';return;}
+  var ws=t.split(/\s+/);
+  var res=invDB().items.filter(function(it){var n=(it.nombre||'').toLowerCase();return ws.every(function(w){return n.indexOf(w)>=0;});}).sort(function(a,b){return (a.nombre||'').localeCompare(b.nombre||'');}).slice(0,25);
+  el.innerHTML=res.map(function(it){return '<div onclick="invRcAgregar(\''+it.id+'\')" style="padding:8px 4px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer">➕ '+esc(it.nombre)+' <span style="color:#94a3b8">('+invFmt(invStockItem(it.id))+')</span></div>';}).join('')||'<div style="font-size:12px;color:#94a3b8;padding:6px">Sin resultados</div>';
+}
+function invRcAgregar(itemId){
+  var e=INV_RC_EDIT;if(!e)return;var nom=document.getElementById('rc-nombre');if(nom)e.nombre=nom.value;
+  var c=e.componentes.find(function(x){return x.itemId===itemId;});
+  if(c)c.cant=invNum(c.cant)+1;else e.componentes.push({itemId:itemId,cant:1});
+  invRcPintarEdit();
+}
+function invRcEscanearPieza(){
+  var nom=document.getElementById('rc-nombre');if(nom&&INV_RC_EDIT)INV_RC_EDIT.nombre=nom.value;
+  cerrarModal('modal-inv');
+  invQrEscanear(function(r){if(r&&r.tipo==='prod'&&invItem(r.id))invRcAgregar(r.id);else{toast('Ese QR no es de una pieza del inventario','err');invRcPintarEdit();}},'📷 Escanea la pieza');
+}
+function invRcGuardar(){
+  var e=INV_RC_EDIT;if(!e)return;var nom=(document.getElementById('rc-nombre').value||'').trim();
+  if(!nom){toast('Ponle nombre al mueble','err');return;}
+  var comps=e.componentes.filter(function(c){return invItem(c.itemId)&&invNum(c.cant)>0;}).map(function(c){return {itemId:c.itemId,cant:invNum(c.cant)};});
+  if(!comps.length){toast('Agrega al menos una pieza','err');return;}
+  var rs=invRecetas();
+  if(e.id){var r=invReceta(e.id);if(r){r.nombre=nom;r.componentes=comps;r.editado=fecha();r.editadoPor=SESSION?SESSION.nombre:'';}}
+  else rs.push({id:uid(),nombre:nom,componentes:comps,creado:fecha(),creadoPor:SESSION?SESSION.nombre:''});
+  INV_RC_EDIT=null;guardarDB();cerrarModal('modal-inv');INV_MODO='muebles';renderInventario(document.getElementById('content'));toast('Mueble guardado','ok');
+}
+function invRcBorrar(id){if(!confirm('¿Eliminar este mueble? Las piezas no se tocan.'))return;var inv=invDB();inv.recetas=invRecetas().filter(function(r){return r.id!==id;});guardarDB();cerrarModal('modal-inv');renderInventario(document.getElementById('content'));toast('Mueble eliminado','warn');}
+// ── Despachar muebles escaneando cada pieza ──
+function invRcDespAbrir(id){
+  var r=invReceta(id);if(!r)return;
+  var ub='',mx=-1;invDB().ubicaciones.forEach(function(u){var k=invRcArmables(r,u.id).n;if(k>mx){mx=k;ub=u.id;}});
+  INV_RC_DESP={rid:id,n:1,ub:ub,ped:'',ok:{}};
+  invRcPintarDesp();
+}
+function invRcPintarDesp(){
+  var d=INV_RC_DESP,r=invReceta(d.rid);if(!r)return;
+  var h='<div class="sheet-head"><h2>📤 '+esc(r.nombre)+'</h2><button class="sheet-close" onclick="cerrarModal(\'modal-inv\')">✕</button></div><div class="sheet-body">';
+  h+='<div class="sfield-row"><div class="sfield"><label>Cuántos muebles</label><input type="number" min="1" step="1" inputmode="numeric" id="rd-n" value="'+d.n+'" onchange="INV_RC_DESP.n=Math.max(1,Math.round(invNum(this.value)));invRcPintarDesp()"></div><div class="sfield"><label>N° de pedido *</label><input type="text" inputmode="numeric" id="rd-ped" value="'+esc(d.ped)+'" placeholder="Ej: 745" oninput="INV_RC_DESP.ped=this.value"></div></div>';
+  h+='<div class="sfield"><label>Sale de</label><select id="rd-ub" onchange="INV_RC_DESP.ub=this.value;invRcPintarDesp()">'+invDB().ubicaciones.map(function(u){return '<option value="'+u.id+'"'+(u.id===d.ub?' selected':'')+'>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+' (alcanza para '+invRcArmables(r,u.id).n+')</option>';}).join('')+'</select></div>';
+  var comps=r.componentes||[],listos=0;
+  h+='<div class="sec-label">Escanea cada pieza al cargarla</div>';
+  comps.forEach(function(c){var it=invItem(c.itemId),need=invNum(c.cant)*d.n,hay=invStockEn(c.itemId,d.ub),ok=!!d.ok[c.itemId];if(ok)listos++;
+    h+='<div style="display:flex;align-items:center;gap:8px;padding:8px 6px;border-radius:8px;margin-bottom:4px;background:'+(ok?'#dcfce7':'#f8fafc')+'"><div style="font-size:18px">'+(ok?'✅':'⬜')+'</div><div style="flex:1;font-size:13px"><b>'+invFmt(need)+' ×</b> '+esc(it?it.nombre:'(pieza borrada)')+(hay<need?'<div style="font-size:11px;color:#dc2626">Solo hay '+invFmt(hay)+' en esta ubicación</div>':'')+'</div>'+(ok?'':'<button class="btn btn-ghost btn-sm" title="Marcar sin escanear" onclick="INV_RC_DESP.ok[\''+c.itemId+'\']=true;invRcPintarDesp()">✓</button>')+'</div>';});
+  var todo=listos===comps.length&&comps.length>0;
+  h+='<div style="font-size:12px;color:#64748b;margin-top:6px">'+listos+' de '+comps.length+' piezas verificadas.'+(todo?'':' Si escaneas una pieza que no es de este mueble, la app te avisa.')+'</div>';
+  h+='</div><div class="sheet-foot"><button class="btn btn-ghost" onclick="cerrarModal(\'modal-inv\')">Cancelar</button>'+(todo?'<button class="btn btn-blue" onclick="invRcDespGuardar()">Registrar despacho</button>':'<button class="btn btn-blue" onclick="invRcDespEscanear()">📷 Escanear pieza</button>')+'</div>';
+  invModal(h);
+}
+function invRcDespEscanear(){
+  var d=INV_RC_DESP;var pe=document.getElementById('rd-ped');if(pe)d.ped=pe.value;
+  cerrarModal('modal-inv');
+  invQrEscanear(function(res){
+    var r=invReceta(d.rid);if(!r){return;}
+    if(!res||res.tipo!=='prod'){toast('Ese QR no es de una pieza','err');invRcPintarDesp();return;}
+    var es=(r.componentes||[]).some(function(c){return c.itemId===res.id;});
+    if(!es){var it=invItem(res.id);try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}alert('⚠️ '+(it?it.nombre:'Esa pieza')+' NO es de '+r.nombre+'. No la cargues.');invRcPintarDesp();return;}
+    d.ok[res.id]=true;
+    var falta=(r.componentes||[]).some(function(c){return !d.ok[c.itemId];});
+    if(falta)setTimeout(invRcDespEscanear,350);else invRcPintarDesp();
+  },'📷 Escanea la pieza que vas a cargar');
+}
+function invRcDespGuardar(){
+  var d=INV_RC_DESP,r=invReceta(d.rid);if(!r)return;
+  var ped=String(d.ped||(document.getElementById('rd-ped')||{}).value||'').replace(/[^0-9A-Za-z-]/g,'');
+  if(!ped){toast('Pon el número de pedido','err');return;}
+  var corto=(r.componentes||[]).filter(function(c){return invStockEn(c.itemId,d.ub)<invNum(c.cant)*d.n;});
+  if(corto.length&&!confirm('Faltan piezas en esa ubicación ('+corto.length+' tipos). ¿Descontar igual y dejar negativo?'))return;
+  (r.componentes||[]).forEach(function(c){invMover('SALIDA',c.itemId,d.ub,invNum(c.cant)*d.n,{pedido:ped,via:'QR',motivo:'Despacho pedido #'+ped+' · '+d.n+' × '+r.nombre});});
+  guardarDB();INV_RC_DESP=null;cerrarModal('modal-inv');INV_MODO='muebles';renderInventario(document.getElementById('content'));
+  toast('✅ Despachado: '+d.n+' × '+r.nombre+' (pedido #'+ped+')','ok');
 }
 // Carga automatica al inventario al recibir una orden de INVENTARIO en almacen.
 function invCargarDesdeOrden(o,pedNum){
