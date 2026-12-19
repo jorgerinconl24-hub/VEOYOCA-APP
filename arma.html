@@ -171,6 +171,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
     <div class="seg" role="group" aria-label="Vista"><button id="v2" class="on">Plano 2D</button><button id="v3">Vista 3D</button></div>
     <span class="sp"></span>
     <button class="btn sm" id="bFoto" type="button" title="Mira tu local terminado, como una foto real" disabled><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Foto realista</button>
+    <button class="btn ghost sm" id="bAR" type="button" title="Mira tu local a tamaño real con la cámara del teléfono" disabled><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>Ver en mi local</button>
     <button class="btn ghost sm" id="bAdd" type="button">+ Agregar mueble</button>
   </div>
   <div class="stage" id="stage">
@@ -194,6 +195,7 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
     </div>
     <div class="selbar" id="selbar" hidden>
       <div class="sp"><b id="sNom"></b><small id="sDim"></small></div>
+      <button id="sAR" aria-label="Ver este mueble en tu local" title="Ver este mueble en tu local, a tamaño real"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></button>
       <button id="sRot" aria-label="Girar 90 grados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
       <button id="sDup" aria-label="Duplicar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
       <button id="sDel" aria-label="Eliminar" style="color:var(--bad)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
@@ -240,6 +242,22 @@ label.f input,label.f select{height:42px;border:1.5px solid var(--line);border-r
         <button class="btn ghost sm" id="fotoVideo" hidden type="button">🎬 Hacer video recorrido</button>
         <span style="flex:1"></span>
         <button class="btn ghost sm" id="fotoX" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Realidad aumentada: el mismo 3D exportado a .glb y abierto con <model-viewer> -->
+<div class="loading" id="ar" hidden style="position:fixed;z-index:56;background:#000a;padding:16px" role="dialog" aria-modal="true" aria-labelledby="arTit">
+  <div style="background:#fff;width:100%;max-width:760px;border-radius:18px;overflow:hidden;max-height:92vh;overflow-y:auto">
+    <div id="arVis" style="width:100%;height:min(60vh,480px);background:#EDEBE6;position:relative"></div>
+    <div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom))">
+      <h3 id="arTit" style="font-family:var(--display);font-size:17px;margin-bottom:4px">Míralo en tu local</h3>
+      <p id="arTxt" style="font-weight:600;color:var(--muted);font-size:14px;line-height:1.45"></p>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn sm" id="arIr" hidden type="button"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>Abrir la cámara</button>
+        <a class="btn ghost sm" id="arDl" hidden download>Descargar modelo 3D</a>
+        <span style="flex:1"></span>
+        <button class="btn ghost sm" id="arX" type="button">Cerrar</button>
       </div>
     </div>
   </div>
@@ -934,7 +952,7 @@ function lista(){
   const pm=pasilloMinimo(),ch=$('#chPas');
   if(items.length>1&&pm<Infinity&&!esLinea()){ch.hidden=false;ch.textContent=`Pasillo más angosto: ${pm.toFixed(2)} m`;ch.classList.toggle('warn',pm<0.9);}else ch.hidden=true;
   $('#over').innerHTML='';
-  $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;$('#bFoto').disabled=!items.length;
+  $('#bPedir').disabled=!items.length;$('#bPdf').disabled=!items.length;$('#bFoto').disabled=!items.length;$('#bAR').disabled=!items.length;
 }
 function largoLinea(){if(!items.length)return 0;const B=items.map(caja2);return Math.max(Math.max(...B.map(b=>b.x1))-Math.min(...B.map(b=>b.x0)),Math.max(...B.map(b=>b.y1))-Math.min(...B.map(b=>b.y0)));}
 const money2=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -1652,6 +1670,93 @@ async function videoRecorrido(fotoUrl){
     fotoEstado('Video listo. Quedó guardado en la ficha del cliente. Envíaselo por WhatsApp.');
   }catch(e){fotoEstado(e.message,true);bv.disabled=false;}
 }
+/* =====================================================================
+   REALIDAD AUMENTADA — "Ver en mi local"
+   Exporta los mismos muebles del 3D (sin piso ni muros) a un .glb a escala
+   real y lo abre con <model-viewer>: en Android usa WebXR (ARCore) y en
+   iPhone Quick Look (model-viewer genera el USDZ solo). Todo en el teléfono,
+   no pasa por el servidor.
+   ===================================================================== */
+const MV_SRC='https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js';
+let _mvCarga=null,_arUrl=null,_GLTFExporter=null,_mergeGeos=null;
+function cargarMV(){
+  if(customElements.get('model-viewer'))return Promise.resolve();
+  if(!_mvCarga)_mvCarga=new Promise((ok,mal)=>{const s=document.createElement('script');s.type='module';s.src=MV_SRC;s.onload=()=>customElements.whenDefined('model-viewer').then(ok);s.onerror=()=>{_mvCarga=null;mal(new Error('model-viewer'));};document.head.appendChild(s);});
+  return _mvCarga;
+}
+/* La mercancía va en InstancedMesh; Quick Look no los entiende, así que se
+   juntan en una sola malla con el color de cada producto en los vértices. */
+function aplanarInstancias(raiz){
+  const ims=[],cache=new Map();raiz.traverse(o=>{if(o.isInstancedMesh)ims.push(o);});
+  const m=new THREE.Matrix4(),c=new THREE.Color(1,1,1);
+  for(const im of ims){
+    const geos=[];
+    for(let i=0;i<im.count;i++){
+      im.getMatrixAt(i,m);const g=im.geometry.clone();g.applyMatrix4(m);
+      if(im.instanceColor)im.getColorAt(i,c);
+      const n=g.attributes.position.count,col=new Float32Array(n*3);
+      for(let k=0;k<n;k++){col[k*3]=c.r;col[k*3+1]=c.g;col[k*3+2]=c.b;}
+      g.setAttribute('color',new THREE.BufferAttribute(col,3));geos.push(g);
+    }
+    const par=im.parent;par.remove(im);if(!geos.length)continue;
+    let mat=cache.get(im.material);if(!mat){mat=im.material.clone();mat.vertexColors=true;cache.set(im.material,mat);}
+    const malla=new THREE.Mesh(_mergeGeos(geos,false),mat);malla.applyMatrix4(im.matrix);par.add(malla);
+    geos.forEach(g=>g.dispose());
+  }
+}
+async function exportarGLB(soloUno){
+  await cargar3D();
+  if(!_GLTFExporter){
+    ({GLTFExporter:_GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js'));
+    ({mergeGeometries:_mergeGeos}=await import('three/addons/utils/BufferGeometryUtils.js'));
+  }
+  const raiz=new THREE.Group();raiz.name='VEOYOCA';
+  if(soloUno){
+    const g=mueble(porSku[soloUno.sku]);g.name=nombreDe(soloUno.sku);raiz.add(g);
+  }else{
+    const cx=room.w/2,cy=room.l/2;
+    for(const it of items){const g=mueble(porSku[it.sku]);g.name=nombreDe(it.sku);
+      g.position.set(it.x-cx,0,it.y-cy);g.rotation.y=-it.rot*Math.PI/180;raiz.add(g);}
+  }
+  raiz.updateMatrixWorld(true);aplanarInstancias(raiz);
+  const buf=await new _GLTFExporter().parseAsync(raiz,{binary:true,onlyVisible:true,maxTextureSize:1024});
+  raiz.traverse(o=>{if(o.geometry&&o.geometry!==_geoBox&&o.geometry!==_geoCil)o.geometry.dispose();});
+  return new Blob([buf],{type:'model/gltf-binary'});
+}
+function arEstado(t,err){const e=$('#arTxt');e.textContent=t;e.style.color=err?'var(--bad)':'var(--muted)';}
+async function verAR(soloUno){
+  if(!items.length){toast('Primero arma tu local');return;}
+  ['#arIr','#arDl'].forEach(q=>$(q).hidden=true);$('#arVis').innerHTML='';$('#ar').hidden=false;
+  $('#arTit').textContent=soloUno?nombreDe(soloUno.sku):'Tu local en tu espacio';
+  arEstado('Preparando el modelo 3D…');
+  try{
+    const [blob]=await Promise.all([exportarGLB(soloUno),cargarMV()]);
+    if($('#ar').hidden)return;
+    if(_arUrl)URL.revokeObjectURL(_arUrl);_arUrl=URL.createObjectURL(blob);
+    const mv=document.createElement('model-viewer');
+    mv.setAttribute('src',_arUrl);mv.setAttribute('alt','Muebles de VEOYOCA en 3D');
+    ['ar','camera-controls','auto-rotate'].forEach(a=>mv.setAttribute(a,''));
+    mv.setAttribute('ar-modes','webxr quick-look');mv.setAttribute('ar-scale','fixed');mv.setAttribute('ar-placement','floor');
+    mv.setAttribute('shadow-intensity','1');mv.setAttribute('exposure','1.05');mv.setAttribute('environment-image','neutral');
+    mv.style.cssText='width:100%;height:100%;background:#EDEBE6;--poster-color:transparent';
+    const oculto=document.createElement('span');oculto.slot='ar-button';oculto.style.display='none';mv.appendChild(oculto);
+    $('#arVis').appendChild(mv);
+    const nom=(soloUno?nombreDe(soloUno.sku):'local-'+(NEGOCIOS[negocio]?.nom||'veoyoca')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    const dl=$('#arDl');dl.href=_arUrl;dl.download='veoyoca-'+nom+'.glb';dl.hidden=false;
+    mv.addEventListener('load',()=>{
+      if(mv.canActivateAR){
+        $('#arIr').hidden=false;
+        arEstado(soloUno?'Toca "Abrir la cámara", apunta al piso donde iría el mueble y lo verás a su tamaño real. Puedes moverlo y girarlo con el dedo.'
+          :'Toca "Abrir la cámara" y apunta al piso: tu local aparece a tamaño real y puedes caminar entre los pasillos. Para ver una sola pieza, selecciónala en el plano y toca el cubo.');
+      }else arEstado('Gíralo con el dedo para verlo por todos lados. Para verlo dentro de tu local con la cámara, abre esta página en tu teléfono (Android con ARCore o iPhone).');
+    },{once:true});
+    mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')arEstado('Tu teléfono no pudo abrir la cámara en modo realidad aumentada. Aun así puedes girar el modelo aquí.',true);});
+    $('#arIr').onclick=()=>mv.activateAR();
+  }catch(e){console.error(e);arEstado('No se pudo preparar el modelo 3D. Revisa tu conexión e intenta de nuevo.',true);}
+}
+$('#bAR').onclick=()=>verAR(null);
+$('#sAR').onclick=()=>{if(sel)verAR(sel);};
+$('#arX').onclick=()=>{$('#ar').hidden=true;$('#arVis').innerHTML='';};
 $('#fotoX').onclick=()=>{$('#foto').hidden=true;};
 $('#fotoPedir').onclick=()=>{$('#foto').hidden=true;$('#bPedir').click();};
 
