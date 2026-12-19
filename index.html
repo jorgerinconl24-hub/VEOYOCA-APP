@@ -794,6 +794,7 @@ function mostrarApp(){
   setTimeout(verificarGoto,500);
   setTimeout(verificarClienteURL,700);
   setTimeout(verificarVistaURL,800);
+  setTimeout(verificarQRURL,900);
   setTimeout(verificarCamposIncompletosAlEntrar, 4000);
   setInterval(verificarCamposIncompletosAlEntrar, 60*60*1000);
 }
@@ -1568,7 +1569,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v147 · Tipos de negocio más preguntados en Estadísticas';
+var APP_VERSION='v149 · QR de inventario: escanear, ficha y movimientos';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -7133,7 +7134,7 @@ function invMover(tipo,itemId,ubic,cant,opts){opts=opts||{};var inv=invDB();var 
   else if(tipo==='SALIDA')invAplicar(itemId,ubic,-q);
   else if(tipo==='AJUSTE')invAplicar(itemId,ubic,q);
   else if(tipo==='TRASLADO'){invAplicar(itemId,ubic,-q);invAplicar(itemId,opts.ubicDest,q);}
-  inv.movs.push({id:uid(),tipo:tipo,itemId:itemId,ubic:ubic,ubicDest:opts.ubicDest||'',cant:q,motivo:opts.motivo||'',usuario:SESSION?SESSION.nombre:'',fecha:fecha(),hora:hora(),ts:Date.now()});
+  inv.movs.push({id:uid(),tipo:tipo,itemId:itemId,ubic:ubic,ubicDest:opts.ubicDest||'',cant:q,motivo:opts.motivo||'',pedido:opts.pedido||'',via:opts.via||'',usuario:SESSION?SESSION.nombre:'',fecha:fecha(),hora:hora(),ts:Date.now()});
   if(inv.movs.length>1200)inv.movs=inv.movs.slice(-1200);}
 
 // ═══════════════════════════════════════════════════════════
@@ -7244,7 +7245,7 @@ function invValorTotal(){var v=0;invDB().items.forEach(function(it){v+=invStockI
 function invMovsRecientes(itemId,dias){var lim=Date.now()-dias*86400000,s=0;invDB().movs.forEach(function(mv){if(mv.itemId===itemId&&mv.tipo==='SALIDA'&&(mv.ts||0)>=lim)s+=invNum(mv.cant);});return s;}
 function renderInventario(c){
   var modos=[['existencias','📦 Existencias'],['conteo','📋 Conteo'],['movimientos','🔄 Movimientos'],['catalogo','🗂️ Catálogo'],['ubicaciones','🏬 Ubicaciones'],['ia','🤖 IA']];
-  var h='<div class="section-pad" style="padding-bottom:0"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+modos.map(function(m){return '<button class="btn '+(INV_MODO===m[0]?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1;min-width:88px" onclick="invSetModo(\''+m[0]+'\')">'+m[1]+'</button>';}).join('')+'</div></div>';
+  var h='<div class="section-pad" style="padding-bottom:0"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+modos.map(function(m){return '<button class="btn '+(INV_MODO===m[0]?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1;min-width:88px" onclick="invSetModo(\''+m[0]+'\')">'+m[1]+'</button>';}).join('')+'</div><button class="btn btn-blue" style="width:100%;margin-bottom:8px;padding:12px;font-size:15px" onclick="invQrEscanear()">📷 Escanear QR</button></div>';
   if(INV_MODO==='existencias')h+=invRenderExistencias();
   else if(INV_MODO==='conteo')h+=invRenderConteo();
   else if(INV_MODO==='movimientos')h+=invRenderMovs();
@@ -7483,6 +7484,211 @@ function invMovGuardar(){
   if(tipo==='SALIDA'){var disp=invStockEn(itemId,ubic);if(cant>disp&&!confirm('Solo hay '+invFmt(disp)+' en esa ubicación. ¿Descontar igual y dejar negativo?'))return;}
   invMover(tipo,itemId,ubic,cant,opts);
   guardarDB();cerrarModal('modal-inv');renderInventario(document.getElementById('content'));toast('Movimiento registrado','ok');
+}
+// ═══════════════════════════════════════════════════════════
+// QR DE INVENTARIO — trazabilidad (v149)
+// Cada producto lleva una etiqueta con QR:   .../VEOYOCA-APP/?prod=<id>
+// Cada ubicación lleva la suya:              .../VEOYOCA-APP/?ubic=<id>
+// Se puede escanear con la cámara del teléfono (abre la app) o con el
+// botón 📷 Escanear QR dentro de Inventario. Al escanear un producto sale
+// su ficha (foto, stock por ubicación, últimos movimientos con quién y
+// cuándo) y desde ahí se registra Entrada, Despacho, Traslado o Ajuste.
+// Para mover: se escanea el producto, se pone la cantidad y luego se
+// escanea la etiqueta de la ubicación destino.
+// ═══════════════════════════════════════════════════════════
+var INV_QR_BASE='https://jorgerinconl24-hub.github.io/VEOYOCA-APP/?';
+var INV_QR_ESC={stream:null,timer:null,det:null,cb:null,activo:false};
+// Traslado esperando que escaneen la ubicación destino (sobrevive si el QR se lee con la cámara del teléfono y la app se recarga)
+function invQrPend(v){try{if(v===undefined){var s=localStorage.getItem('veo_qr_pend');if(!s)return null;var p=JSON.parse(s);if(!p||Date.now()-(p.ts||0)>30*60000){localStorage.removeItem('veo_qr_pend');return null;}return p;}if(v===null)localStorage.removeItem('veo_qr_pend');else localStorage.setItem('veo_qr_pend',JSON.stringify(v));}catch(e){return null;}}
+// Lee el texto de un QR: enlace de la app (prod=/ubic=) o el ID pelado
+function invQrParse(txt){
+  txt=String(txt||'').trim();if(!txt)return null;
+  var m=txt.match(/[?&](prod|ubic)=([A-Za-z0-9_-]+)/);
+  if(m)return {tipo:m[1],id:m[2]};
+  if(invItem(txt))return {tipo:'prod',id:txt};
+  if(invUbic(txt))return {tipo:'ubic',id:txt};
+  return null;
+}
+// Al abrir la app desde un QR escaneado con la cámara del teléfono
+function verificarQRURL(){
+  try{
+    var q=new URLSearchParams(location.search),p=q.get('prod'),u=q.get('ubic');
+    if(!p&&!u)return;
+    try{history.replaceState({},'',location.pathname);}catch(e){}
+    var abrir=function(intentos){
+      var ok=p?invItem(p):invUbic(u);
+      if(!ok){if(intentos>0){setTimeout(function(){abrir(intentos-1);},700);return;}toast(p?'Ese producto no está en el inventario':'Esa ubicación no existe','err');return;}
+      INV_MODO='existencias';goTab('inventario',document.getElementById('nb-inventario'));
+      setTimeout(function(){invQrResultado({tipo:p?'prod':'ubic',id:p||u});},250);
+    };
+    abrir(10);
+  }catch(e){console.log('verificarQRURL',e);}
+}
+function invQrResultado(r){
+  if(!r){toast('Ese QR no es de un producto ni de una ubicación de VEOYOCA','err');return;}
+  if(r.tipo==='prod'){if(!invItem(r.id)){toast('Ese producto no está en el inventario','err');return;}invQrFicha(r.id);return;}
+  if(!invUbic(r.id)){toast('Esa ubicación no existe','err');return;}
+  var pend=invQrPend();
+  if(pend&&pend.itemId)invQrCompletarTraslado(r.id);else invQrUbicFicha(r.id);
+}
+// ── Escáner dentro de la app (BarcodeDetector en Android; jsQR en iPhone) ──
+function invQrCargarJsQR(cb){
+  if(window.jsQR){cb();return;}
+  var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+  s.onload=function(){cb();};s.onerror=function(){toast('No se pudo cargar el lector de QR. Revisa la conexión.','err');invQrCerrarEscaner();};
+  document.head.appendChild(s);
+}
+function invQrEscanear(cb,titulo){
+  invQrCerrarEscaner();
+  INV_QR_ESC.cb=cb||invQrResultado;INV_QR_ESC.activo=true;
+  var ov=document.createElement('div');ov.id='qr-scan';
+  ov.style.cssText='position:fixed;inset:0;background:#000;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center';
+  ov.innerHTML='<div style="position:absolute;top:0;left:0;right:0;padding:14px 16px;color:#fff;font-size:15px;font-weight:700;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(#000c,#0000)"><span>'+esc(titulo||'📷 Apunta al código QR')+'</span><button onclick="invQrCerrarEscaner()" style="background:#fff2;border:0;color:#fff;font-size:20px;width:40px;height:40px;border-radius:20px">✕</button></div>'
+    +'<video id="qr-video" playsinline muted style="width:100%;height:100%;object-fit:cover"></video>'
+    +'<div style="position:absolute;width:64vw;max-width:300px;aspect-ratio:1;border:3px solid #22c55e;border-radius:18px;box-shadow:0 0 0 9999px #0007"></div>'
+    +'<div id="qr-msg" style="position:absolute;bottom:28px;left:16px;right:16px;color:#fff;text-align:center;font-size:13px">Buscando código…</div>';
+  document.body.appendChild(ov);
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){document.getElementById('qr-msg').textContent='Este teléfono no permite usar la cámara aquí. Escanea con la cámara del teléfono.';return;}
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(function(st){
+    if(!INV_QR_ESC.activo){st.getTracks().forEach(function(t){t.stop();});return;}
+    INV_QR_ESC.stream=st;var v=document.getElementById('qr-video');v.srcObject=st;v.play().catch(function(){});
+    var usarNativo=('BarcodeDetector' in window);
+    var arrancar=function(){
+      if(usarNativo){try{INV_QR_ESC.det=new BarcodeDetector({formats:['qr_code']});}catch(e){usarNativo=false;return invQrCargarJsQR(arrancar);}}
+      var cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true}),ocupado=false;
+      INV_QR_ESC.timer=setInterval(function(){
+        if(ocupado||!v.videoWidth)return;ocupado=true;
+        if(usarNativo){INV_QR_ESC.det.detect(v).then(function(c){ocupado=false;if(c&&c.length)invQrLeido(c[0].rawValue);}).catch(function(){ocupado=false;});return;}
+        var w=Math.min(640,v.videoWidth),h=Math.round(v.videoHeight*w/v.videoWidth);cv.width=w;cv.height=h;cx.drawImage(v,0,0,w,h);
+        var r=window.jsQR(cx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});ocupado=false;if(r&&r.data)invQrLeido(r.data);
+      },250);
+    };
+    if(usarNativo)arrancar();else invQrCargarJsQR(arrancar);
+  }).catch(function(){var m=document.getElementById('qr-msg');if(m)m.textContent='No me diste permiso para la cámara. Actívalo en el navegador o escanea con la cámara del teléfono.';});
+}
+function invQrLeido(txt){
+  var cb=INV_QR_ESC.cb;invQrCerrarEscaner();
+  try{if(navigator.vibrate)navigator.vibrate(80);}catch(e){}
+  if(cb)cb(invQrParse(txt),txt);
+}
+function invQrCerrarEscaner(){
+  INV_QR_ESC.activo=false;
+  if(INV_QR_ESC.timer){clearInterval(INV_QR_ESC.timer);INV_QR_ESC.timer=null;}
+  if(INV_QR_ESC.stream){INV_QR_ESC.stream.getTracks().forEach(function(t){t.stop();});INV_QR_ESC.stream=null;}
+  var o=document.getElementById('qr-scan');if(o)o.remove();
+}
+// ── Ficha del producto escaneado ──
+function invQrFicha(itemId,ubSel){
+  var it=invItem(itemId);if(!it)return;
+  var inv=invDB(),s=invStockRaw()[itemId]||{},total=invStockItem(itemId);
+  if(!ubSel){var mx=-1;inv.ubicaciones.forEach(function(u){if((s[u.id]||0)>mx){mx=s[u.id]||0;ubSel=u.id;}});}
+  var pend=invQrPend();
+  var h='<div class="sheet-head"><h2>📦 '+esc(it.nombre)+'</h2><button class="sheet-close" onclick="cerrarModal(\'modal-inv\')">✕</button></div><div class="sheet-body">';
+  if(pend&&pend.itemId)h+='<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:8px 10px;font-size:12px;margin-bottom:10px">⏳ Hay un traslado esperando ubicación destino ('+esc((invItem(pend.itemId)||{}).nombre||'')+' × '+invFmt(pend.cant)+'). <a href="#" onclick="invQrPend(null);invQrFicha(\''+itemId+'\');return false">Cancelarlo</a></div>';
+  h+='<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">'+invThumb(it,72)+'<div><div style="font-size:28px;font-weight:800;line-height:1">'+invFmt(total)+' <span style="font-size:13px;font-weight:600;color:#64748b">'+esc(it.um||'u')+' en total</span></div><div style="font-size:11px;color:#94a3b8;margin-top:4px">ID '+esc(it.id)+(it.sku?' · '+esc(it.sku):'')+'</div></div></div>';
+  h+='<div class="sec-label">Dónde está</div>';
+  inv.ubicaciones.forEach(function(u){var q=s[u.id]||0;h+='<div style="display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid #f1f5f9;font-size:13px"><span>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+'</span><b style="color:'+(q>0?'#0f172a':q<0?'#dc2626':'#94a3b8')+'">'+invFmt(q)+'</b></div>';});
+  // Registrar movimiento
+  var ubOpts=function(sel){return inv.ubicaciones.map(function(u){return '<option value="'+u.id+'"'+(u.id===sel?' selected':'')+'>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+' ('+invFmt(s[u.id]||0)+')</option>';}).join('');};
+  h+='<div class="sec-label" style="margin-top:12px">Registrar movimiento</div>';
+  h+='<input type="hidden" id="qr-it" value="'+esc(itemId)+'"><input type="hidden" id="qr-tipo" value="SALIDA">';
+  var tipos=[['SALIDA','📤 Despacho'],['TRASLADO','🔀 Mover'],['ENTRADA','➕ Entrada'],['AJUSTE','⚖️ Ajuste']];
+  h+='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px">'+tipos.map(function(t){return '<button id="qr-t-'+t[0]+'" class="btn btn-sm '+(t[0]==='SALIDA'?'btn-dark':'btn-ghost')+'" style="padding:9px 2px" onclick="invQrTipo(\''+t[0]+'\')">'+t[1]+'</button>';}).join('')+'</div>';
+  h+='<div class="sfield-row"><div class="sfield"><label id="qr-ub-lbl">Sale de</label><select id="qr-ub">'+ubOpts(ubSel)+'</select></div><div class="sfield"><label id="qr-cant-lbl">Cantidad</label><input type="number" step="any" inputmode="decimal" id="qr-cant" placeholder="0"></div></div>';
+  h+='<div class="sfield" id="qr-ped-box"><label>N° de pedido *</label><input type="text" inputmode="numeric" id="qr-ped" placeholder="Ej: 745"></div>';
+  h+='<div class="sfield" id="qr-dest-box" style="display:none"><label>Hacia (destino)</label><div style="display:flex;gap:6px"><select id="qr-dest" style="flex:1"><option value="">— escanear o elegir —</option>'+ubOpts('')+'</select><button class="btn btn-ghost btn-sm" onclick="invQrDestEscanear()">📷</button></div><div style="font-size:11px;color:#64748b;margin-top:4px">Pon la cantidad y escanea la etiqueta de la ubicación a donde lo llevas.</div></div>';
+  h+='<div class="sfield"><label>Nota</label><input type="text" id="qr-nota" placeholder="opcional"></div>';
+  // Historial (trazabilidad)
+  var mv=inv.movs.filter(function(m){return m.itemId===itemId;}).slice(-12).reverse();
+  h+='<div class="sec-label" style="margin-top:12px">Últimos movimientos</div>';
+  if(!mv.length)h+='<div style="font-size:12px;color:#94a3b8;padding:4px 2px">Todavía no tiene movimientos.</div>';
+  mv.forEach(function(m){var u=invUbic(m.ubic),ud=invUbic(m.ubicDest);var col=m.tipo==='ENTRADA'?'#16a34a':m.tipo==='SALIDA'?'#dc2626':m.tipo==='TRASLADO'?'#2563eb':'#7c3aed';var sg=m.tipo==='SALIDA'?'-':m.tipo==='ENTRADA'?'+':'';
+    h+='<div style="padding:6px 2px;border-bottom:1px solid #f1f5f9"><div style="display:flex;justify-content:space-between;font-size:12px"><b>'+esc(m.tipo==='SALIDA'&&m.pedido?'DESPACHO #'+m.pedido:m.tipo)+(m.via==='QR'?' · 📷':'')+'</b><b style="color:'+col+'">'+sg+invFmt(m.cant)+'</b></div><div style="font-size:11px;color:#64748b">'+(u?esc(u.nombre):'?')+(ud?' → '+esc(ud.nombre):'')+' · '+esc(m.fecha||'')+' '+esc(m.hora||'')+(m.usuario?' · '+esc(m.usuario):'')+(m.motivo?' · '+esc(m.motivo):'')+'</div></div>';});
+  h+='</div><div class="sheet-foot"><button class="btn btn-ghost" onclick="invQrEtiqueta(\'prod\',\''+itemId+'\')">🏷️ Etiqueta</button><button class="btn btn-ghost" onclick="invQrEscanear()">📷 Otro</button><button class="btn btn-blue" id="qr-ok" onclick="invQrGuardar()">Registrar despacho</button></div>';
+  invModal(h);
+}
+function invQrTipo(t){
+  ['SALIDA','TRASLADO','ENTRADA','AJUSTE'].forEach(function(x){var b=document.getElementById('qr-t-'+x);if(b)b.className='btn btn-sm '+(x===t?'btn-dark':'btn-ghost');});
+  document.getElementById('qr-tipo').value=t;
+  document.getElementById('qr-ped-box').style.display=t==='SALIDA'?'':'none';
+  document.getElementById('qr-dest-box').style.display=t==='TRASLADO'?'':'none';
+  document.getElementById('qr-ub-lbl').textContent=t==='SALIDA'?'Sale de':t==='TRASLADO'?'Desde (origen)':t==='ENTRADA'?'Entra a':'Ubicación';
+  document.getElementById('qr-cant-lbl').textContent=t==='AJUSTE'?'Cantidad (negativo resta)':'Cantidad';
+  document.getElementById('qr-ok').textContent=t==='SALIDA'?'Registrar despacho':t==='TRASLADO'?'Registrar traslado':t==='ENTRADA'?'Registrar entrada':'Registrar ajuste';
+}
+function invQrDestEscanear(){
+  var itemId=document.getElementById('qr-it').value,ub=document.getElementById('qr-ub').value,cant=invNum(document.getElementById('qr-cant').value),nota=(document.getElementById('qr-nota').value||'').trim();
+  if(cant<=0){toast('Primero pon la cantidad que vas a mover','err');return;}
+  invQrPend({itemId:itemId,ubic:ub,cant:cant,nota:nota,ts:Date.now()});
+  cerrarModal('modal-inv');
+  invQrEscanear(function(r){
+    if(!r||r.tipo!=='ubic'){toast('Ese QR no es de una ubicación. Escanea la etiqueta del estante o zona.','err');invQrFicha(itemId,ub);return;}
+    invQrCompletarTraslado(r.id);
+  },'📷 Escanea la ubicación destino');
+}
+function invQrCompletarTraslado(destId){
+  var p=invQrPend();invQrPend(null);
+  if(!p||!invItem(p.itemId)){toast('No hay traslado pendiente','err');return;}
+  var ud=invUbic(destId);if(!ud){toast('Esa ubicación no existe','err');return;}
+  if(destId===p.ubic){toast('El destino es la misma ubicación de origen','err');invQrFicha(p.itemId,p.ubic);return;}
+  invMover('TRASLADO',p.itemId,p.ubic,p.cant,{ubicDest:destId,motivo:p.nota||'',via:'QR'});
+  guardarDB();
+  toast('✅ '+invFmt(p.cant)+' movidos a '+ud.nombre,'ok');
+  if(TAB==='inventario')renderInventario(document.getElementById('content'));
+  invQrFicha(p.itemId,destId);
+}
+function invQrGuardar(){
+  var itemId=document.getElementById('qr-it').value,tipo=document.getElementById('qr-tipo').value,ub=document.getElementById('qr-ub').value;
+  var cant=invNum(document.getElementById('qr-cant').value),nota=(document.getElementById('qr-nota').value||'').trim();
+  if(!ub){toast('Elige la ubicación','err');return;}
+  if(tipo!=='AJUSTE'&&cant<=0){toast('La cantidad debe ser mayor a 0','err');return;}
+  if(tipo==='AJUSTE'&&cant===0){toast('Indica la cantidad a ajustar','err');return;}
+  var opts={motivo:nota,via:'QR'};
+  if(tipo==='SALIDA'){
+    var ped=(document.getElementById('qr-ped').value||'').replace(/[^0-9A-Za-z-]/g,'');
+    if(!ped){toast('Pon el número de pedido del despacho','err');return;}
+    opts.pedido=ped;opts.motivo='Despacho pedido #'+ped+(nota?' · '+nota:'');
+    var disp=invStockEn(itemId,ub);if(cant>disp&&!confirm('Solo hay '+invFmt(disp)+' en esa ubicación. ¿Descontar igual y dejar negativo?'))return;
+  }
+  if(tipo==='TRASLADO'){
+    var d=document.getElementById('qr-dest').value;
+    if(!d){invQrDestEscanear();return;}
+    if(d===ub){toast('El destino debe ser distinto al origen','err');return;}
+    opts.ubicDest=d;
+    var disp2=invStockEn(itemId,ub);if(cant>disp2&&!confirm('Solo hay '+invFmt(disp2)+' en el origen. ¿Mover igual?'))return;
+  }
+  invMover(tipo,itemId,ub,cant,opts);
+  guardarDB();
+  toast('✅ Movimiento registrado','ok');
+  if(TAB==='inventario')renderInventario(document.getElementById('content'));
+  invQrFicha(itemId,tipo==='TRASLADO'?opts.ubicDest:ub);
+}
+// ── Ficha de la ubicación escaneada ──
+function invQrUbicFicha(ubId){
+  var u=invUbic(ubId);if(!u)return;
+  var sm=invStockRaw(),lista=invDB().items.map(function(it){return {it:it,q:(sm[it.id]||{})[ubId]||0};}).filter(function(x){return x.q!==0;}).sort(function(a,b){return (a.it.nombre||'').localeCompare(b.it.nombre||'');});
+  var tot=0;lista.forEach(function(x){tot+=x.q;});
+  var h='<div class="sheet-head"><h2>'+(u.tipo==='exhibicion'?'🛍️ ':'🏬 ')+esc(u.nombre)+'</h2><button class="sheet-close" onclick="cerrarModal(\'modal-inv\')">✕</button></div><div class="sheet-body">';
+  h+='<div style="font-size:13px;color:#64748b;margin-bottom:8px">'+lista.length+' productos · '+invFmt(tot)+' unidades. Toca uno para ver su ficha.</div>';
+  h+='<input type="text" placeholder="Buscar…" oninput="var t=this.value.toLowerCase();document.querySelectorAll(\'.qr-ub-row\').forEach(function(r){r.style.display=r.getAttribute(\'data-n\').indexOf(t)>=0?\'\':\'none\';})" style="width:100%;margin-bottom:8px">';
+  lista.forEach(function(x){h+='<div class="qr-ub-row" data-n="'+esc((x.it.nombre||'').toLowerCase())+'" onclick="invQrFicha(\''+x.it.id+'\',\''+ubId+'\')" style="display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer"><span>'+esc(x.it.nombre)+'</span><b>'+invFmt(x.q)+'</b></div>';});
+  h+='</div><div class="sheet-foot"><button class="btn btn-ghost" onclick="invQrEtiqueta(\'ubic\',\''+ubId+'\')">🏷️ Etiqueta</button><button class="btn btn-blue" onclick="invQrEscanear()">📷 Escanear producto</button></div>';
+  invModal(h);
+}
+// ── Etiqueta para imprimir (productos nuevos que no estaban en la primera tanda) ──
+function invQrEtiqueta(tipo,id){
+  var o=tipo==='prod'?invItem(id):invUbic(id);if(!o)return;
+  var w=window.open('','_blank');if(!w){toast('Permite las ventanas emergentes para imprimir la etiqueta','err');return;}
+  w.document.write('<p style="font-family:sans-serif">Generando etiqueta…</p>');
+  var pintar=function(){
+    var qr=window.qrcode(0,'M');qr.addData(INV_QR_BASE+tipo+'='+id);qr.make();
+    var svg=qr.createSvgTag({cellSize:6,margin:2,scalable:true});
+    w.document.open();
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiqueta '+esc(o.nombre)+'</title><style>@page{size:auto;margin:8mm}body{font-family:Arial,sans-serif;margin:0}.e{display:flex;gap:4mm;align-items:center;width:90mm;height:45mm;border:1px dashed #bbb;padding:3mm;box-sizing:border-box}.e svg{width:38mm;height:38mm;flex:none}.t{font-size:7pt;font-weight:700;color:#333}.n{font-size:12pt;font-weight:700;margin:2mm 0}.i{font-size:6pt;color:#666}</style></head><body><div class="e">'+svg+'<div><div class="t">VEOYOCA · '+(tipo==='prod'?'INVENTARIO':'UBICACIÓN')+'</div><div class="n">'+esc(o.nombre)+'</div><div class="i">ID '+esc(id)+'</div></div></div><script>setTimeout(function(){print()},300)<\/script></body></html>');
+    w.document.close();
+  };
+  if(window.qrcode)pintar();
+  else{var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';s.onload=pintar;s.onerror=function(){w.close();toast('No se pudo generar el QR. Revisa la conexión.','err');};document.head.appendChild(s);}
 }
 // Carga automatica al inventario al recibir una orden de INVENTARIO en almacen.
 function invCargarDesdeOrden(o,pedNum){
