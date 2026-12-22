@@ -1569,7 +1569,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v152 · Órdenes de inventario ya no se cargan al almacén al recibirlas';
+var APP_VERSION='v153 · El pedido pasa solo a Listo en almacén cuando todas sus órdenes lo están';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -4334,6 +4334,20 @@ function ofrecerRecibidoCompleto(p){
   registrarBitacora(p.id,'Pedido: '+estadoPedidoLabel(antes)+' → '+estadoPedidoLabel('RECIBIDO_COMPLETO')+' por '+(SESSION?SESSION.nombre:''));
   return true;
 }
+// Regla de base (Jorge, 22/12/2026): si TODAS las órdenes del pedido que pasan por el
+// almacén están "Listo en almacén (embalado)", el pedido pasa solo a "Listo en almacén".
+// No cuentan las ya entregadas ni las de despacho directo. Nunca baja un estado más avanzado.
+var ESTADOS_PEDIDO_SUBEN_A_LISTO={'':1,PENDIENTE:1,'EN PROCESO':1,RECIBIDO_COMPLETO:1};
+function pedidoTodoListoAlmacen(p){
+  var os=(getOrdenes(p)||[]).filter(function(o){return o&&o.estado!=='ENTREGADA'&&o.estado!=='EN_TRANSITO_CLIENTE'&&!o.despachoDirecto;});
+  return os.length>0&&os.every(function(o){return o.estado==='LISTO_ALMACEN';});
+}
+function sincronizarPedidoListoAlmacen(p){
+  if(!p||!ESTADOS_PEDIDO_SUBEN_A_LISTO[p.estatus||'']||!pedidoTodoListoAlmacen(p))return false;
+  var antes=p.estatus||'PENDIENTE';p.estatus='LISTO_ALMACEN';p.fechaEstatus=fecha();
+  registrarBitacora(p.id,'Pedido: '+estadoPedidoLabel(antes)+' → '+estadoPedidoLabel('LISTO_ALMACEN')+' (automático: todas sus órdenes están listas en almacén) por '+(SESSION?SESSION.nombre:''));
+  return true;
+}
 // Antes de dar por listo un pedido con órdenes que no han llegado, se pregunta.
 function confirmarPedidoListo(p,valor){
   if(!(pedidoListo({estatus:valor})||valor==='RECIBIDO_COMPLETO'))return true;
@@ -4454,14 +4468,17 @@ async function ordEstadoRapido(pid,oid,valor){
   var antes=o.estado||'PENDIENTE';if(antes===valor)return;
   aplicarEstadoOrden(o,valor);
   var nombre=function(v){var e=ESTADOS_ORDEN.find(function(x){return x[0]===v;});return e?e[1]:v;};
-  ofrecerRecibidoCompleto(p);
+  var autoListo=sincronizarPedidoListoAlmacen(p);
+  if(!autoListo)ofrecerRecibidoCompleto(p);
   registrarBitacora(p.id,tipoLabel(o.tipo)+(o.numeroOC?' #'+o.numeroOC:'')+': '+nombre(antes)+' → '+nombre(valor)+' por '+(SESSION?SESSION.nombre:''));
   // Solo se redibuja esta ficha, para no perder el lugar en la lista.
   var card=document.getElementById('card-'+pid);
   if(card)card.outerHTML=cardHTML(p,!!document.getElementById('nota-'+pid));
   await guardarDB();
   var r=resumenOrdenes(p);
-  toast(tipoLabel(o.tipo)+(o.numeroOC?' #'+o.numeroOC:'')+': '+nombre(valor)+(r.total>0&&r.listas===r.total&&p.estatus!=='LISTO'?' — todas las órdenes llegaron':''),'ok');
+  toast(tipoLabel(o.tipo)+(o.numeroOC?' #'+o.numeroOC:'')+': '+nombre(valor)+(autoListo?' — pedido #'+(p.numero||'')+' pasó a Listo en almacén':(r.total>0&&r.listas===r.total&&p.estatus!=='LISTO'?' — todas las órdenes llegaron':'')),'ok');
+  // Igual que al marcar el pedido listo a mano: foto y lugar para que cualquiera lo encuentre.
+  if(autoListo)abrirUbicacion(pid);
 }
 function ordRecibida(i){
   var p=pedidoOrd();if(!p||!p.ordenes[i])return;
@@ -4608,11 +4625,12 @@ async function guardarOrdenes(){
   }
   var r=resumenOrdenes(p);
   registrarBitacora(p.id,'ORDENES actualizadas ('+r.listas+'/'+r.total+' recibidas) por '+SESSION.nombre);
-  ofrecerRecibidoCompleto(p);
+  var autoListo=sincronizarPedidoListoAlmacen(p);
+  if(!autoListo)ofrecerRecibidoCompleto(p);
   await guardarDB();
   cerrarModal('modal-ordenes');
   goTab(TAB,document.getElementById('nb-'+TAB));
-  toast('\u00D3rdenes guardadas','ok');
+  toast('\u00D3rdenes guardadas'+(autoListo?' \u2014 pedido #'+(p.numero||'')+' pas\u00F3 a Listo en almac\u00E9n':''),'ok');
 }
 
 function toggleProv(i){
