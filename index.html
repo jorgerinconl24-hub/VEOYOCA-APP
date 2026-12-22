@@ -1569,7 +1569,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v150 · Muebles por piezas: armables y despacho escaneando';
+var APP_VERSION='v151 · Salida de inventario con la nota de entrega (sin doble descuento con QR)';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -7129,6 +7129,18 @@ function invStockRaw(){return invDB().stock;}
 function invStockEn(id,ub){var s=invStockRaw()[id]||{};return s[ub]||0;}
 function invStockItem(id){var s=invStockRaw()[id]||{};var t=0;Object.keys(s).forEach(function(k){t+=s[k];});return t;}
 function invAplicar(itemId,ubic,delta){var s=invStockRaw();s[itemId]=s[itemId]||{};s[itemId][ubic]=(s[itemId][ubic]||0)+delta;}
+// Salida por QR o por nota de entrega: la primera que llegue descuenta. Si el bot ya le dio
+// salida a estos productos con la nota de entrega de este pedido, se avisa antes de descontar otra vez.
+function invSalidasNotaPedido(ped,itemIds){
+  var n=String(ped||'').replace(/^0+/,''),ids={};(itemIds||[]).forEach(function(i){ids[i]=true;});
+  return (invDB().movs||[]).filter(function(m){return m&&m.tipo==='SALIDA'&&m.via==='NOTA'&&ids[m.itemId]&&String(m.pedido||'').replace(/^0+/,'')===n;});
+}
+function invConfirmaYaSalioConNota(ped,itemIds){
+  var ms=invSalidasNotaPedido(ped,itemIds);if(!ms.length)return true;
+  var por={};ms.forEach(function(m){var it=invItem(m.itemId),k=(it?it.nombre:'(producto)');por[k]=(por[k]||0)+invNum(m.cant);});
+  var notas=ms.map(function(m){return m.nota;}).filter(function(x,i,a){return x&&a.indexOf(x)===i;});
+  return confirm('⚠️ Este pedido #'+ped+' ya salió del inventario con la nota de entrega'+(notas.length?' #'+notas.join(', #'):'')+':\n\n'+Object.keys(por).map(function(k){return '• '+k+': '+invFmt(por[k]);}).join('\n')+'\n\nSi escaneas, se descuenta OTRA VEZ. ¿Es una entrega distinta y quieres descontar igual?');
+}
 function invMover(tipo,itemId,ubic,cant,opts){opts=opts||{};var inv=invDB();var q=invNum(cant);
   if(tipo==='ENTRADA')invAplicar(itemId,ubic,q);
   else if(tipo==='SALIDA')invAplicar(itemId,ubic,-q);
@@ -7651,6 +7663,7 @@ function invQrGuardar(){
     var ped=(document.getElementById('qr-ped').value||'').replace(/[^0-9A-Za-z-]/g,'');
     if(!ped){toast('Pon el número de pedido del despacho','err');return;}
     opts.pedido=ped;opts.motivo='Despacho pedido #'+ped+(nota?' · '+nota:'');
+    if(!invConfirmaYaSalioConNota(ped,[itemId]))return;
     var disp=invStockEn(itemId,ub);if(cant>disp&&!confirm('Solo hay '+invFmt(disp)+' en esa ubicación. ¿Descontar igual y dejar negativo?'))return;
   }
   if(tipo==='TRASLADO'){
@@ -7823,6 +7836,7 @@ function invRcDespGuardar(){
   var d=INV_RC_DESP,r=invReceta(d.rid);if(!r)return;
   var ped=String(d.ped||(document.getElementById('rd-ped')||{}).value||'').replace(/[^0-9A-Za-z-]/g,'');
   if(!ped){toast('Pon el número de pedido','err');return;}
+  if(!invConfirmaYaSalioConNota(ped,(r.componentes||[]).map(function(c){return c.itemId;})))return;
   var corto=(r.componentes||[]).filter(function(c){return invStockEn(c.itemId,d.ub)<invNum(c.cant)*d.n;});
   if(corto.length&&!confirm('Faltan piezas en esa ubicación ('+corto.length+' tipos). ¿Descontar igual y dejar negativo?'))return;
   (r.componentes||[]).forEach(function(c){invMover('SALIDA',c.itemId,d.ub,invNum(c.cant)*d.n,{pedido:ped,via:'QR',motivo:'Despacho pedido #'+ped+' · '+d.n+' × '+r.nombre});});
