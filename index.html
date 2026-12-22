@@ -444,20 +444,26 @@ var ESTADOS_PEDIDO=[['PENDIENTE','Pendiente'],['EN PROCESO','En proceso'],['RECI
 function estadoPedidoLabel(v){var e=ESTADOS_PEDIDO.find(function(x){return x[0]===v;});return e?e[1]:(v==='ENTREGADO'?'Entregado':v==='ANULADO'?'Anulado':(v||'Pendiente'));}
 // Se pueden despachar: van en la sección "Listos para entregar".
 function pedidoListo(p){return p.estatus==='LISTO'||p.estatus==='LISTO_ALMACEN'||p.estatus==='LISTO_OFICINA';}
-// Pedido listo en la PLANTA DEL PROVEEDOR: todo lo que falta entregar ya está listo en algún lado
-// (planta, almacén u oficina) y al menos una orden sigue en la planta. Solo para el filtro "Listos".
-function pedidoListoEnPlanta(p){
+// Pedido con órdenes LISTAS EN LA PLANTA DEL PROVEEDOR (para el filtro "Listos").
+// Devuelve null si ninguna orden está lista en planta; si no, {enPlanta, total, completo}:
+//  - completo: todo lo que falta entregar ya está listo en algún lado (planta, almacén u oficina).
+//  - parcial: al menos una orden lista en planta, pero otras siguen en proceso (ej. "1 de 3").
+function pedidoEnPlanta(p){
   var os=(getOrdenes(p)||[]).filter(function(o){return o&&o.estado!=='ENTREGADA';});
+  var enPlanta=os.filter(function(o){return o.estado==='LISTA_PROVEEDOR';}).length;
+  if(!enPlanta)return null;
   var ok={LISTA_PROVEEDOR:1,LISTO_ALMACEN:1,LISTO_OFICINA:1};
-  return os.length>0&&os.every(function(o){return ok[o.estado];})&&os.some(function(o){return o.estado==='LISTA_PROVEEDOR';});
+  var noListas=os.filter(function(o){return !ok[o.estado];}).length;
+  return {enPlanta:enPlanta,total:os.length,noListas:noListas,completo:noListas===0};
 }
-// Dónde está listo el pedido (para el filtro "Listos"): entregar | oficina | almacen | planta | ''.
+// Dónde está listo el pedido (para el filtro "Listos"): entregar | oficina | almacen | planta | plantaParcial | ''.
 function lugarListo(p){
   if(!p||p.estatus==='ANULADO'||p.estatus==='ENTREGADO')return '';
   if(p.estatus==='LISTO')return 'entregar';
   if(p.estatus==='LISTO_OFICINA')return 'oficina';
   if(p.estatus==='LISTO_ALMACEN')return 'almacen';
-  return pedidoListoEnPlanta(p)?'planta':'';
+  var pl=pedidoEnPlanta(p);
+  return pl?(pl.completo?'planta':'plantaParcial'):'';
 }
 function opcionesEstadoPedido(actual){return ESTADOS_PEDIDO.map(function(e){return '<option value="'+e[0]+'"'+(e[0]===actual?' selected':'')+'>'+e[1]+'</option>';}).join('');}
 function clasif(p){if(p.estatus==='ENTREGADO')return 'done';var d=diasRestantes(p.fechaLimite);if(d===null)return 'sf';if(d<0)return 'vencido';if(d<=7)return 'urgente';return 'ok';}
@@ -1584,7 +1590,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v154 · Filtro Listos: incluye los listos en planta del proveedor, agrupados por lugar';
+var APP_VERSION='v154 · Filtro Listos: incluye los listos en planta del proveedor (también parciales), agrupados por lugar';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -3624,11 +3630,13 @@ function _filtrarHome(){
   if(fe==='LISTO'){
     // Listos en cualquier parte, agrupados por dónde están.
     if(HOME_ORDEN==='NUEVOS'||HOME_ORDEN==='VIEJOS'){lista.sort(compararEdad);if(HOME_ORDEN==='VIEJOS')lista.reverse();}
-    var gL={entregar:[],oficina:[],almacen:[],planta:[]};
+    var gL={entregar:[],oficina:[],almacen:[],planta:[],plantaParcial:[]};
     lista.forEach(function(p){var l=lugarListo(p);if(gL[l])gL[l].push(p);});
-    var etqL={entregar:'✅ Listos para entregar',oficina:'🏢 Listos en oficina',almacen:'📦 Listos en almacén',planta:'🏭 Listos en planta del proveedor (falta traerlos)'};
+    var etqL={entregar:'✅ Listos para entregar',oficina:'🏢 Listos en oficina',almacen:'📦 Listos en almacén',planta:'🏭 Listos en planta del proveedor (falta traerlos)',plantaParcial:'🧩 Parciales: alguna orden lista en planta, otras aún en proceso'};
+    // En los de planta, cuántas de sus órdenes pendientes están listas allá (ej. "1 de 3").
+    var etqPlanta=function(p){var pl=pedidoEnPlanta(p);if(!pl)return '';return '<div style="font-size:12px;font-weight:700;color:#7c3aed;margin:10px 0 -4px 4px">🏭 '+pl.enPlanta+' de '+pl.total+(pl.total===1?' orden lista':' órdenes listas')+' en planta del proveedor'+(pl.completo?'':' · '+pl.noListas+(pl.noListas===1?' todavía no está lista':' todavía no están listas'))+'</div>';};
     var hL=avisoCiudad;
-    ['entregar','oficina','almacen','planta'].forEach(function(k){if(!gL[k].length)return;var t=gL[k].reduce(function(s,p){return s+(parseFloat(p.monto)||0);},0);hL+='<div class="sec-label">'+etqL[k]+' ('+gL[k].length+') · $'+fmtMoney(t)+'</div>';gL[k].forEach(function(p){hL+=cardHTML(p,false);});});
+    ['entregar','oficina','almacen','planta','plantaParcial'].forEach(function(k){if(!gL[k].length)return;var t=gL[k].reduce(function(s,p){return s+(parseFloat(p.monto)||0);},0);hL+='<div class="sec-label">'+etqL[k]+' ('+gL[k].length+') · $'+fmtMoney(t)+'</div>';gL[k].forEach(function(p){hL+=(k==='planta'||k==='plantaParcial'?etqPlanta(p):'')+cardHTML(p,false);});});
     el.innerHTML=hL;return;
   }
   if(HOME_ORDEN==='NUEVOS'||HOME_ORDEN==='VIEJOS'){
