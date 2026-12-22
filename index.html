@@ -1569,7 +1569,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v151 · Salida de inventario con la nota de entrega (sin doble descuento con QR)';
+var APP_VERSION='v152 · Órdenes de inventario ya no se cargan al almacén al recibirlas';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -4453,10 +4453,6 @@ async function ordEstadoRapido(pid,oid,valor){
   var o=legado?p.ordenes[0]:p.ordenes.find(function(x){return x.id===oid;});if(!o)return;
   var antes=o.estado||'PENDIENTE';if(antes===valor)return;
   aplicarEstadoOrden(o,valor);
-  // Orden de inventario recibida: misma pregunta que en la ventana de órdenes.
-  if(ordenRecibida(o)&&o.tipo==='INVENTARIO'&&o.items&&o.items.length&&!o._invCargada&&typeof invCargarDesdeOrden==='function'){
-    if(confirm('¿Cargar los '+o.items.length+' ítem(s) de esta orden de inventario al almacén?')){o._invCargada=true;invCargarDesdeOrden(o,p.numero);}
-  }
   var nombre=function(v){var e=ESTADOS_ORDEN.find(function(x){return x[0]===v;});return e?e[1]:v;};
   ofrecerRecibidoCompleto(p);
   registrarBitacora(p.id,tipoLabel(o.tipo)+(o.numeroOC?' #'+o.numeroOC:'')+': '+nombre(antes)+' → '+nombre(valor)+' por '+(SESSION?SESSION.nombre:''));
@@ -4471,10 +4467,8 @@ function ordRecibida(i){
   var p=pedidoOrd();if(!p||!p.ordenes[i])return;
   var o=p.ordenes[i];
   o.estado='RECIBIDA';o.fechaRecepcion=fecha();
-  // Carga automatica al inventario cuando se recibe una orden de INVENTARIO en almacen.
-  if(o.tipo==='INVENTARIO'&&o.items&&o.items.length&&!o._invCargada){
-    if(confirm('¿Cargar los '+o.items.length+' ítem(s) de esta orden de inventario al almacén?')){o._invCargada=true;invCargarDesdeOrden(o,p.numero);}
-  }
+  // Una ORDEN DE INVENTARIO es mercancía que SALE del stock para un pedido: no se carga
+  // al almacén. Su salida la hace el bot con la nota de entrega (o el despacho por QR).
   renderOrdenesBody();
   var r=resumenOrdenes(p);
   if(r.total>0&&r.listas===r.total)toast('Todas las \u00F3rdenes recibidas \u2014 el pedido puede pasar a LISTO','ok');
@@ -7842,24 +7836,6 @@ function invRcDespGuardar(){
   (r.componentes||[]).forEach(function(c){invMover('SALIDA',c.itemId,d.ub,invNum(c.cant)*d.n,{pedido:ped,via:'QR',motivo:'Despacho pedido #'+ped+' · '+d.n+' × '+r.nombre});});
   guardarDB();INV_RC_DESP=null;cerrarModal('modal-inv');INV_MODO='muebles';renderInventario(document.getElementById('content'));
   toast('✅ Despachado: '+d.n+' × '+r.nombre+' (pedido #'+ped+')','ok');
-}
-// Carga automatica al inventario al recibir una orden de INVENTARIO en almacen.
-function invCargarDesdeOrden(o,pedNum){
-  var items=(o.items||[]).filter(function(m){return (m.descripcion||m.desc);});
-  if(!items.length){toast('La orden no tiene ítems para cargar','warn');return;}
-  var inv=invDB();
-  var alm=inv.ubicaciones.filter(function(u){return u.tipo!=='exhibicion';});
-  var ub=alm[0]||inv.ubicaciones[0];
-  if(!ub){toast('Crea una ubicación (almacén) en Inventario para poder cargar','err');return;}
-  var n=0;
-  items.forEach(function(m){
-    var nombre=(m.descripcion||m.desc||'').trim(),cant=invNum(m.cantidad||m.cant||0);if(!nombre||cant<=0)return;
-    var key=nombre.toLowerCase().replace(/\s+/g,' ');
-    var it=inv.items.find(function(x){return (x.nombre||'').toLowerCase().replace(/\s+/g,' ')===key;});
-    if(!it){it={id:uid(),nombre:nombre,sku:'',um:'u',categoria:'',costo:0,precio:0,minimo:0,reorden:0,creado:fecha()};inv.items.push(it);}
-    invMover('ENTRADA',it.id,ub.id,cant,{motivo:'Orden '+(o.tipo||'')+' #'+(o.numeroOC||'')+(pedNum?' · pedido #'+pedNum:'')});n++;
-  });
-  guardarDB();toast('Cargados '+n+' ítem(s) al inventario ('+ub.nombre+')','ok');
 }
 // ═══════════════════════════════════════════════════════════
 // CONTEO FÍSICO / CARGA INICIAL (dentro de Inventario)
