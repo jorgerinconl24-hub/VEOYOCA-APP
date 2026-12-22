@@ -444,6 +444,21 @@ var ESTADOS_PEDIDO=[['PENDIENTE','Pendiente'],['EN PROCESO','En proceso'],['RECI
 function estadoPedidoLabel(v){var e=ESTADOS_PEDIDO.find(function(x){return x[0]===v;});return e?e[1]:(v==='ENTREGADO'?'Entregado':v==='ANULADO'?'Anulado':(v||'Pendiente'));}
 // Se pueden despachar: van en la sección "Listos para entregar".
 function pedidoListo(p){return p.estatus==='LISTO'||p.estatus==='LISTO_ALMACEN'||p.estatus==='LISTO_OFICINA';}
+// Pedido listo en la PLANTA DEL PROVEEDOR: todo lo que falta entregar ya está listo en algún lado
+// (planta, almacén u oficina) y al menos una orden sigue en la planta. Solo para el filtro "Listos".
+function pedidoListoEnPlanta(p){
+  var os=(getOrdenes(p)||[]).filter(function(o){return o&&o.estado!=='ENTREGADA';});
+  var ok={LISTA_PROVEEDOR:1,LISTO_ALMACEN:1,LISTO_OFICINA:1};
+  return os.length>0&&os.every(function(o){return ok[o.estado];})&&os.some(function(o){return o.estado==='LISTA_PROVEEDOR';});
+}
+// Dónde está listo el pedido (para el filtro "Listos"): entregar | oficina | almacen | planta | ''.
+function lugarListo(p){
+  if(!p||p.estatus==='ANULADO'||p.estatus==='ENTREGADO')return '';
+  if(p.estatus==='LISTO')return 'entregar';
+  if(p.estatus==='LISTO_OFICINA')return 'oficina';
+  if(p.estatus==='LISTO_ALMACEN')return 'almacen';
+  return pedidoListoEnPlanta(p)?'planta':'';
+}
 function opcionesEstadoPedido(actual){return ESTADOS_PEDIDO.map(function(e){return '<option value="'+e[0]+'"'+(e[0]===actual?' selected':'')+'>'+e[1]+'</option>';}).join('');}
 function clasif(p){if(p.estatus==='ENTREGADO')return 'done';var d=diasRestantes(p.fechaLimite);if(d===null)return 'sf';if(d<0)return 'vencido';if(d<=7)return 'urgente';return 'ok';}
 function badgeHTML(p){var d=diasRestantes(p.fechaLimite);if(p.estatus==='ANULADO')return '<span class="badge b-danger">ANULADO</span>';if(p.estatus==='LISTO')return '<span class="badge b-success">Listo</span>';if(p.estatus==='LISTO_ALMACEN')return '<span class="badge b-success">Listo en almacén</span>';if(p.estatus==='LISTO_OFICINA')return '<span class="badge b-success">Listo en oficina</span>';if(p.estatus==='RECIBIDO_COMPLETO')return '<span class="badge b-info">Recibido completo</span>';if(p.estatus==='EN PROCESO')return '<span class="badge b-info">En proceso</span>';if(d===null)return '<span class="badge b-muted">Sin fecha</span>';if(d<0)return '<span class="badge b-danger">Vencido '+Math.abs(d)+'d</span>';if(d<=7)return '<span class="badge b-warning">En '+d+'d</span>';return '<span class="badge b-muted">En '+d+'d</span>';}
@@ -1569,7 +1584,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v153 · El pedido pasa solo a Listo en almacén cuando todas sus órdenes lo están';
+var APP_VERSION='v154 · Filtro Listos: incluye los listos en planta del proveedor, agrupados por lugar';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -3594,7 +3609,7 @@ function _filtrarHome(){
   if(fe==='COBRADOS'){aplicarFiltroCobrados();return;}
   if(fe==='NOTA'){aplicarFiltroConNota();return;}
   if(fe==='CTL_PEND'||fe==='CTL_CERR'||fe==='CTL_SIN'){aplicarFiltroControl(fe);return;}
-  var lista=DB.pedidos.filter(function(p){if(p.estatus==='ENTREGADO')return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;var mb=pedidoCoincideBusqueda(p,b);var mfe=!fe||clasif(p)===fe||(fe==='LISTO'&&pedidoListo(p))||(fe==='LISTO_ALM'&&p.estatus==='LISTO_ALMACEN')||(fe==='ORDENES'&&(function(){var r=resumenOrdenes(p);return r.total>0&&r.listas<r.total;})())||(fe==='SINFECHA'&&getOrdenes(p).some(function(o){return !ordenRecibida(o)&&!o.fechaEstimadaEntrega;}))||(fe==='PAGADOS'&&pedidoPagadoPorEntregar(p));return mb&&mfe;});
+  var lista=DB.pedidos.filter(function(p){if(p.estatus==='ENTREGADO')return false;if(HOME_CIUDAD&&ciudadDe(p)!==HOME_CIUDAD)return false;var mb=pedidoCoincideBusqueda(p,b);var mfe=!fe||clasif(p)===fe||(fe==='LISTO'&&!!lugarListo(p))||(fe==='LISTO_ALM'&&p.estatus==='LISTO_ALMACEN')||(fe==='ORDENES'&&(function(){var r=resumenOrdenes(p);return r.total>0&&r.listas<r.total;})())||(fe==='SINFECHA'&&getOrdenes(p).some(function(o){return !ordenRecibida(o)&&!o.fechaEstimadaEntrega;}))||(fe==='PAGADOS'&&pedidoPagadoPorEntregar(p));return mb&&mfe;});
   lista.sort(function(a,b){var da=diasRestantes(a.fechaLimite),db=diasRestantes(b.fechaLimite);if(da===null&&db===null)return 0;if(da===null)return 1;if(db===null)return -1;return da-db;});
   var el=document.getElementById('home-lista');if(!el)return;
   var avisoCiudad=HOME_CIUDAD?'<div style="font-size:13px;font-weight:700;margin-bottom:8px">📍 '+esc(ciudadTitulo(HOME_CIUDAD))+': '+lista.length+(lista.length===1?' pedido pendiente':' pedidos pendientes')+' <button type="button" class="btn btn-ghost btn-sm" onclick="HOME_CIUDAD=\'\';var s=document.getElementById(\'h-ciudad\');if(s)s.value=\'\';filtrarHome()">Quitar filtro</button></div>':'';
@@ -3605,6 +3620,16 @@ function _filtrarHome(){
     var hp=avisoCiudad+'<div class="sec-label">Pagados, pendientes por entregar ('+lista.length+') · $'+fmtMoney(totP)+'</div>';
     lista.forEach(function(p){hp+=cardHTML(p,false);});
     el.innerHTML=hp;return;
+  }
+  if(fe==='LISTO'){
+    // Listos en cualquier parte, agrupados por dónde están.
+    if(HOME_ORDEN==='NUEVOS'||HOME_ORDEN==='VIEJOS'){lista.sort(compararEdad);if(HOME_ORDEN==='VIEJOS')lista.reverse();}
+    var gL={entregar:[],oficina:[],almacen:[],planta:[]};
+    lista.forEach(function(p){var l=lugarListo(p);if(gL[l])gL[l].push(p);});
+    var etqL={entregar:'✅ Listos para entregar',oficina:'🏢 Listos en oficina',almacen:'📦 Listos en almacén',planta:'🏭 Listos en planta del proveedor (falta traerlos)'};
+    var hL=avisoCiudad;
+    ['entregar','oficina','almacen','planta'].forEach(function(k){if(!gL[k].length)return;var t=gL[k].reduce(function(s,p){return s+(parseFloat(p.monto)||0);},0);hL+='<div class="sec-label">'+etqL[k]+' ('+gL[k].length+') · $'+fmtMoney(t)+'</div>';gL[k].forEach(function(p){hL+=cardHTML(p,false);});});
+    el.innerHTML=hL;return;
   }
   if(HOME_ORDEN==='NUEVOS'||HOME_ORDEN==='VIEJOS'){
     lista.sort(compararEdad);if(HOME_ORDEN==='VIEJOS')lista.reverse();
