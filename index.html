@@ -1453,7 +1453,7 @@ function renderCotizar(c){
       +'<button class="btn '+(STATS_SUB!=='presupuestos'?'btn-primary':'btn-ghost')+' btn-sm" style="flex:1" onclick="statsSetSub(\'productos\')">📊 Productos y ventas</button>'
       +'</div></div>';
     if(STATS_SUB==='presupuestos'){c.innerHTML=toggle+sub+'<div id="pv-box"></div>';pvRender();return;}
-    c.innerHTML=toggle+sub+'<div class="section-pad" style="max-width:760px;margin:0 auto;padding-bottom:0"><div id="consultas-inv-box"></div></div>'+cotUIstats();cargarConsultasInv();return;
+    c.innerHTML=toggle+sub+cotUIstats()+'<div class="section-pad" style="max-width:760px;margin:0 auto;padding-top:0"><div id="consultas-inv-box"></div></div>';cargarConsultasInv();return;
   }
   if(COTIZAR_MODO==='tasa'){c.innerHTML=toggle+cotUItasa();if(RKV_TASAS)tasaCalc();rkvCargarTasas(function(){tasaCalc();});return;}
   if(COTIZAR_MODO==='precios'){c.innerHTML=toggle+'<div id="precios-cont"></div>';preciosRender();preciosCargarDyn();rkvCargarTasas(function(){preciosRender();});return;}
@@ -1593,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v158 · Admin: enviar también videos por WhatsApp a una persona o grupo';
+var APP_VERSION='v159 · Estadísticas: los filtros van arriba y los más preguntados del grupo, abajo';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
