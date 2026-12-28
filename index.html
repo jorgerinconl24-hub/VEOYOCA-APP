@@ -1593,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v157 · Admin: enviar un PDF o Excel por WhatsApp a una persona o grupo';
+var APP_VERSION='v158 · Admin: enviar también videos por WhatsApp a una persona o grupo';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -6460,12 +6460,14 @@ function ecEnviarWA(){
 
 // ═══════════════════════════════════════════════════════════
 // ENVIAR ARCHIVO POR WHATSAPP (solo admin)
-// Admin → "📎 Enviar archivo por WhatsApp": un PDF o un Excel a una persona o a
+// Admin → "📎 Enviar archivo por WhatsApp": un PDF, un Excel o un video a una persona o a
 // un grupo, desde la línea de VeoYoca. Pasos: archivo → destino → REVISAR (nombre
 // y número) → enviar. El rol, el archivo y el número se verifican también en el servidor.
 // ═══════════════════════════════════════════════════════════
 var WD=null,WD_DEST=null;
-var WD_MAX=7*1024*1024;
+var WD_MAX=7*1024*1024,WD_MAX_VIDEO=20*1024*1024;
+function wdEsVideo(n){return /\.(mp4|mov|3gp)$/i.test(n||'');}
+function wdIcono(n){return wdEsVideo(n)?'🎬':'📄';}
 function wdEl(id){return document.getElementById(id);}
 function wdNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();}
 function wdTel(t){return '+'+t;}
@@ -6493,8 +6495,8 @@ function wdNumero(d){return wdEsGrupo(d)?('Grupo de WhatsApp'+(d.personas?' · '
 function wdPintar(){
   var b=wdEl('wadoc-body');if(!b)return;
   if(WD.paso==='armar'){
-    b.innerHTML='<div class="sfield"><label for="wd-file">1. Archivo (PDF o Excel, hasta 7 MB)</label><input type="file" id="wd-file" accept=".pdf,.xlsx,.xls" onchange="wdArchivo(this)">'
-      +'<div id="wd-archivo" style="font-size:13px;margin-top:6px">'+(WD.archivo?'📄 '+esc(WD.archivo.nombre)+' · '+wdPeso(WD.archivo.bytes):'')+'</div></div>'
+    b.innerHTML='<div class="sfield"><label for="wd-file">1. Archivo (PDF o Excel hasta 7 MB, video hasta 20 MB)</label><input type="file" id="wd-file" accept=".pdf,.xlsx,.xls,.mp4,.mov,.3gp" onchange="wdArchivo(this)">'
+      +'<div id="wd-archivo" style="font-size:13px;margin-top:6px">'+(WD.archivo?wdIcono(WD.archivo.nombre)+' '+esc(WD.archivo.nombre)+' · '+wdPeso(WD.archivo.bytes):'')+'</div></div>'
       +'<div class="sfield"><label for="wd-q">2. ¿A quién?</label>'
       +(WD.dest?wdTarjetaDest()+'<button class="btn btn-ghost btn-sm" onclick="wdQuitarDest()">Cambiar destinatario</button>'
         :'<input type="text" id="wd-q" autocomplete="off" placeholder="Nombre, grupo o número (0412…)" oninput="wdBuscar()"><div id="wd-res"></div><div id="wd-aviso" style="font-size:11px;color:var(--muted);margin-top:4px"></div>')
@@ -6505,7 +6507,7 @@ function wdPintar(){
   }else if(WD.paso==='revisar'){
     b.innerHTML='<div style="font-size:14px;font-weight:700;margin-bottom:10px">Revisa que sea la persona correcta</div>'
       +wdTarjetaDest()
-      +'<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px"><div>📄 <b id="wd-conf-archivo">'+esc(WD.archivo.nombre)+'</b> · '+wdPeso(WD.archivo.bytes)+'</div>'
+      +'<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px"><div>'+wdIcono(WD.archivo.nombre)+' <b id="wd-conf-archivo">'+esc(WD.archivo.nombre)+'</b> · '+wdPeso(WD.archivo.bytes)+'</div>'
       +(WD.caption.trim()?'<div style="margin-top:8px;white-space:pre-wrap">'+esc(WD.caption.trim())+'</div>':'<div style="margin-top:8px;color:var(--muted)">Sin mensaje</div>')+'</div>'
       +'<div style="font-size:12px;color:var(--muted);margin-bottom:12px">Sale desde el WhatsApp de la línea de VeoYoca.'+(wdEsGrupo(WD.dest)?' Lo verán todos los del grupo, y el bot no lo registra como pedido ni como orden.':'')+'</div>'
       +'<button class="btn btn-green" style="width:100%;padding:13px;font-size:14px;margin-bottom:8px" id="wd-enviar" onclick="wdEnviar()">💬 Enviar ahora</button>'
@@ -6514,7 +6516,7 @@ function wdPintar(){
     var e=WD.res||{},i=wdEstado(e);
     b.innerHTML='<div style="text-align:center;padding:8px 0 14px"><div style="font-size:40px">'+i.ic+'</div><div id="wd-resultado" style="font-weight:700;font-size:16px;margin-top:6px;color:'+i.col+'">'+i.txt+'</div>'
       +(e.error?'<div style="font-size:13px;margin-top:6px">'+esc(e.error)+'</div>':'')+'</div>'
-      +wdTarjetaDest()+'<div style="font-size:14px;margin-bottom:14px">📄 '+esc(WD.archivo.nombre)+'</div>'
+      +wdTarjetaDest()+'<div style="font-size:14px;margin-bottom:14px">'+wdIcono(WD.archivo.nombre)+' '+esc(WD.archivo.nombre)+'</div>'
       +(e.estado==='fallo'?'<button class="btn btn-dark" style="width:100%;padding:12px;margin-bottom:8px" onclick="WD.paso=\'armar\';WD.res=null;wdPintar();wdHistorial()">Corregir e intentar de nuevo</button>':'')
       +'<button class="btn btn-ghost" style="width:100%;padding:12px" id="wd-otro" onclick="wdAbrir()"'+(e.estado==='enviando'?' disabled':'')+'>Enviar otro archivo</button>';
   }
@@ -6531,10 +6533,11 @@ function wdTarjetaDest(){
 function wdArchivo(inp){
   var f=inp.files&&inp.files[0],caja=wdEl('wd-archivo');WD.archivo=null;caja.textContent='';
   if(!f)return;
-  var mal=!/\.(pdf|xlsx|xls)$/i.test(f.name)?'Solo PDF o Excel (.xlsx o .xls)':!f.size?'El archivo está vacío':f.size>WD_MAX?'Pesa '+wdPeso(f.size)+'. El máximo es 7 MB.':'';
+  var vid=wdEsVideo(f.name),tope=vid?WD_MAX_VIDEO:WD_MAX;
+  var mal=!vid&&!/\.(pdf|xlsx|xls)$/i.test(f.name)?'Solo PDF, Excel (.xlsx o .xls) o video (.mp4, .mov o .3gp)':!f.size?'El archivo está vacío':f.size>tope?'Pesa '+wdPeso(f.size)+'. El máximo es '+(vid?'20':'7')+' MB.':'';
   if(mal){inp.value='';caja.innerHTML='<span style="color:var(--danger)">'+esc(mal)+'</span>';return;}
   var w=WD,r=new FileReader();
-  r.onload=function(){w.archivo={nombre:f.name,bytes:f.size,data:r.result};if(w===WD&&wdEl('wd-archivo'))wdEl('wd-archivo').textContent='📄 '+f.name+' · '+wdPeso(f.size);};
+  r.onload=function(){w.archivo={nombre:f.name,bytes:f.size,data:r.result};if(w===WD&&wdEl('wd-archivo'))wdEl('wd-archivo').textContent=wdIcono(f.name)+' '+f.name+' · '+wdPeso(f.size);};
   r.onerror=function(){if(w===WD&&wdEl('wd-archivo'))wdEl('wd-archivo').textContent='No se pudo leer el archivo';};
   r.readAsDataURL(f);
 }
