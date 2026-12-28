@@ -332,6 +332,9 @@ table.crm{border-collapse:collapse;font-size:12px;min-width:1780px}
 <div class="sheet-head"><h2 id="reporte-titulo">&#x1F4C4; Reporte de pedidos</h2><button class="sheet-close" onclick="cerrarModal('modal-reporte')">&#x2715;</button></div>
 <div class="sheet-body" id="reporte-body"></div>
 <div class="sheet-foot"><button class="btn btn-ghost" onclick="cerrarModal('modal-reporte')">Cerrar</button></div></div></div>
+<div class="overlay" id="modal-wadoc"><div class="sheet"><div class="sheet-handle"></div>
+<div class="sheet-head"><h2>&#x1F4CE; Enviar archivo por WhatsApp</h2><button class="sheet-close" onclick="cerrarModal('modal-wadoc')">&#x2715;</button></div>
+<div class="sheet-body" id="wadoc-body"></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
 // ═══════════════════════════════════════════════════════════
@@ -1590,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v156 · Campañas Meta: top de 7 o 30 días y si cada campaña mejora o empeora';
+var APP_VERSION='v157 · Admin: enviar un PDF o Excel por WhatsApp a una persona o grupo';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -6455,6 +6458,159 @@ function ecEnviarWA(){
   reader.readAsDataURL(REPORTE_BLOB);
 }
 
+// ═══════════════════════════════════════════════════════════
+// ENVIAR ARCHIVO POR WHATSAPP (solo admin)
+// Admin → "📎 Enviar archivo por WhatsApp": un PDF o un Excel a una persona o a
+// un grupo, desde la línea de VeoYoca. Pasos: archivo → destino → REVISAR (nombre
+// y número) → enviar. El rol, el archivo y el número se verifican también en el servidor.
+// ═══════════════════════════════════════════════════════════
+var WD=null,WD_DEST=null;
+var WD_MAX=7*1024*1024;
+function wdEl(id){return document.getElementById(id);}
+function wdNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();}
+function wdTel(t){return '+'+t;}
+function wdAbrir(){
+  if(!SESSION||SESSION.rol!=='admin'){toast('Solo un administrador puede hacer esto','err');return;}
+  WD={archivo:null,dest:null,caption:'',paso:'armar'};
+  wdPintar();abrirModal('modal-wadoc');wdHistorial();
+  if(!WD_DEST)veoGet('/wa-doc/destinos').then(function(r){
+    if(!r||!r.ok)throw new Error((r&&r.error)||'error');
+    WD_DEST=r;wdBuscar();
+  }).catch(function(e){console.log('wa-doc destinos:',e);var a=wdEl('wd-aviso');if(a)a.textContent='No pude cargar los grupos ni los contactos de la línea. Puedes buscar en el equipo y los clientes, o escribir el número.';});
+}
+function veoGet(ruta){return fetch(VEO_API+ruta).then(function(r){return r.json();});}
+// Todos los destinos conocidos, sin repetir el mismo número dentro de cada tipo.
+function wdLista(){
+  var l=[];
+  (DB.usuarios||[]).forEach(function(u){var t=ecTelWA(u.telefono);if(t)l.push({nombre:u.nombre||u.username,to:t,tipo:'Equipo'});});
+  ((WD_DEST&&WD_DEST.grupos)||[]).forEach(function(g){l.push({nombre:g.nombre,to:g.id,tipo:'Grupo',personas:g.personas});});
+  ((WD_DEST&&WD_DEST.contactos)||[]).forEach(function(c){l.push({nombre:c.nombre,to:c.tel,tipo:'Contacto de la línea'});});
+  getClientes().forEach(function(c){var t=ecTelWA(c.telefono);if(t&&c.nombre)l.push({nombre:c.nombre,to:t,tipo:'Cliente'});});
+  return l;
+}
+function wdEsGrupo(d){return d.to.indexOf('@g.us')>=0;}
+function wdNumero(d){return wdEsGrupo(d)?('Grupo de WhatsApp'+(d.personas?' · '+d.personas+' personas':'')):wdTel(d.to);}
+function wdPintar(){
+  var b=wdEl('wadoc-body');if(!b)return;
+  if(WD.paso==='armar'){
+    b.innerHTML='<div class="sfield"><label for="wd-file">1. Archivo (PDF o Excel, hasta 7 MB)</label><input type="file" id="wd-file" accept=".pdf,.xlsx,.xls" onchange="wdArchivo(this)">'
+      +'<div id="wd-archivo" style="font-size:13px;margin-top:6px">'+(WD.archivo?'📄 '+esc(WD.archivo.nombre)+' · '+wdPeso(WD.archivo.bytes):'')+'</div></div>'
+      +'<div class="sfield"><label for="wd-q">2. ¿A quién?</label>'
+      +(WD.dest?wdTarjetaDest()+'<button class="btn btn-ghost btn-sm" onclick="wdQuitarDest()">Cambiar destinatario</button>'
+        :'<input type="text" id="wd-q" autocomplete="off" placeholder="Nombre, grupo o número (0412…)" oninput="wdBuscar()"><div id="wd-res"></div><div id="wd-aviso" style="font-size:11px;color:var(--muted);margin-top:4px"></div>')
+      +'</div>'
+      +'<div class="sfield"><label for="wd-cap">3. Mensaje (opcional)</label><textarea id="wd-cap" maxlength="1000" placeholder="Va junto con el archivo" oninput="WD.caption=this.value">'+esc(WD.caption)+'</textarea></div>'
+      +'<button class="btn btn-dark" style="width:100%;padding:13px;font-size:14px" id="wd-revisar" onclick="wdRevisar()">Revisar antes de enviar</button>'
+      +'<div class="sec-label" style="margin:20px 0 6px">Últimos envíos</div><div id="wd-hist" style="font-size:13px;color:var(--muted)">Cargando…</div>';
+  }else if(WD.paso==='revisar'){
+    b.innerHTML='<div style="font-size:14px;font-weight:700;margin-bottom:10px">Revisa que sea la persona correcta</div>'
+      +wdTarjetaDest()
+      +'<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px"><div>📄 <b id="wd-conf-archivo">'+esc(WD.archivo.nombre)+'</b> · '+wdPeso(WD.archivo.bytes)+'</div>'
+      +(WD.caption.trim()?'<div style="margin-top:8px;white-space:pre-wrap">'+esc(WD.caption.trim())+'</div>':'<div style="margin-top:8px;color:var(--muted)">Sin mensaje</div>')+'</div>'
+      +'<div style="font-size:12px;color:var(--muted);margin-bottom:12px">Sale desde el WhatsApp de la línea de VeoYoca.'+(wdEsGrupo(WD.dest)?' Lo verán todos los del grupo, y el bot no lo registra como pedido ni como orden.':'')+'</div>'
+      +'<button class="btn btn-green" style="width:100%;padding:13px;font-size:14px;margin-bottom:8px" id="wd-enviar" onclick="wdEnviar()">💬 Enviar ahora</button>'
+      +'<button class="btn btn-ghost" style="width:100%;padding:11px" id="wd-volver" onclick="WD.paso=\'armar\';wdPintar();wdHistorial()">← Corregir</button>';
+  }else{
+    var e=WD.res||{},i=wdEstado(e);
+    b.innerHTML='<div style="text-align:center;padding:8px 0 14px"><div style="font-size:40px">'+i.ic+'</div><div id="wd-resultado" style="font-weight:700;font-size:16px;margin-top:6px;color:'+i.col+'">'+i.txt+'</div>'
+      +(e.error?'<div style="font-size:13px;margin-top:6px">'+esc(e.error)+'</div>':'')+'</div>'
+      +wdTarjetaDest()+'<div style="font-size:14px;margin-bottom:14px">📄 '+esc(WD.archivo.nombre)+'</div>'
+      +(e.estado==='fallo'?'<button class="btn btn-dark" style="width:100%;padding:12px;margin-bottom:8px" onclick="WD.paso=\'armar\';WD.res=null;wdPintar();wdHistorial()">Corregir e intentar de nuevo</button>':'')
+      +'<button class="btn btn-ghost" style="width:100%;padding:12px" id="wd-otro" onclick="wdAbrir()"'+(e.estado==='enviando'?' disabled':'')+'>Enviar otro archivo</button>';
+  }
+  if(WD.paso==='armar'&&!WD.dest)wdBuscar();
+}
+function wdPeso(n){return n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1024))+' KB';}
+function wdTarjetaDest(){
+  var d=WD.dest,otros=wdEsGrupo(d)?[]:wdLista().filter(function(x){return x.to===d.to&&wdNorm(x.nombre)!==wdNorm(d.nombre);}).map(function(x){return x.nombre;});
+  otros=otros.filter(function(n,i){return otros.indexOf(n)===i;}).slice(0,3);
+  return '<div style="background:var(--ibg);border:1.5px solid #bfdbfe;border-radius:10px;padding:12px;margin-bottom:10px"><div id="wd-conf-nombre" style="font-size:17px;font-weight:700">'+esc(d.nombre)+'</div>'
+    +'<div id="wd-conf-numero" style="font-size:16px;margin-top:2px">'+esc(wdNumero(d))+'</div><div style="font-size:12px;color:var(--muted);margin-top:2px">'+esc(d.tipo)+'</div>'
+    +(otros.length?'<div style="font-size:12px;color:var(--warning);margin-top:6px">Ese número también está guardado como: '+esc(otros.join(', '))+'</div>':'')+'</div>';
+}
+function wdArchivo(inp){
+  var f=inp.files&&inp.files[0],caja=wdEl('wd-archivo');WD.archivo=null;caja.textContent='';
+  if(!f)return;
+  var mal=!/\.(pdf|xlsx|xls)$/i.test(f.name)?'Solo PDF o Excel (.xlsx o .xls)':!f.size?'El archivo está vacío':f.size>WD_MAX?'Pesa '+wdPeso(f.size)+'. El máximo es 7 MB.':'';
+  if(mal){inp.value='';caja.innerHTML='<span style="color:var(--danger)">'+esc(mal)+'</span>';return;}
+  var w=WD,r=new FileReader();
+  r.onload=function(){w.archivo={nombre:f.name,bytes:f.size,data:r.result};if(w===WD&&wdEl('wd-archivo'))wdEl('wd-archivo').textContent='📄 '+f.name+' · '+wdPeso(f.size);};
+  r.onerror=function(){if(w===WD&&wdEl('wd-archivo'))wdEl('wd-archivo').textContent='No se pudo leer el archivo';};
+  r.readAsDataURL(f);
+}
+var WD_RES=[];
+function wdBuscar(){
+  var q=wdEl('wd-q'),box=wdEl('wd-res');if(!q||!box)return;
+  if(WD_DEST&&WD_DEST.incompleto&&wdEl('wd-aviso'))wdEl('wd-aviso').textContent='Faltan algunos grupos o contactos de la línea: UltraMsg no los entregó todos.';
+  var t=wdNorm(q.value),dig=t.replace(/[^0-9]/g,'');
+  if(t.length<2){box.innerHTML='';WD_RES=[];return;}
+  var pal=t.split(/\s+/),esNum=/^[+\d\s().-]+$/.test(t),cola=dig.replace(/^(00)?(58)?0?/,''),vistos={};
+  var l=wdLista().filter(function(x){
+    var ok=esNum?(cola.length>=4&&!wdEsGrupo(x)&&x.to.indexOf(cola)>=0):pal.every(function(p){return wdNorm(x.nombre).indexOf(p)>=0;});
+    var k=x.to+'|'+wdNorm(x.nombre);if(!ok||vistos[k])return false;vistos[k]=1;return true;
+  });
+  var total=l.length;l=l.slice(0,12);
+  if(esNum){var tel=ecTelWA(q.value);if(tel&&!l.some(function(x){return x.to===tel;}))l.push({nombre:'Número sin nombre en la app',to:tel,tipo:'Escrito a mano'});}
+  WD_RES=l;
+  box.innerHTML=l.length?'<div style="border:1px solid var(--border);border-radius:10px;margin-top:6px;overflow:hidden">'+l.map(function(x,i){
+    return '<button type="button" onclick="wdElegir('+i+')" style="display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text)"><span style="font-size:14px;font-weight:600">'+esc(x.nombre)+'</span><span style="font-size:11px;color:var(--muted);float:right">'+esc(x.tipo)+'</span><br><span style="font-size:13px">'+esc(wdNumero(x))+'</span></button>';
+  }).join('')+'</div>'+(total>12?'<div style="font-size:11px;color:var(--muted);margin-top:4px">Hay '+total+' resultados. Escribe más del nombre.</div>':'')
+    :'<div style="font-size:13px;color:var(--muted);margin-top:6px">Nadie con ese nombre. Prueba con otro, o escribe el número completo.</div>';
+}
+function wdElegir(i){if(!WD_RES[i])return;WD.dest=WD_RES[i];wdPintar();wdHistorial();}
+function wdQuitarDest(){WD.dest=null;wdPintar();wdHistorial();}
+function wdRevisar(){
+  if(!WD.archivo){toast('Elige el archivo','err');return;}
+  if(!WD.dest){toast('Elige a quién se lo envías','err');return;}
+  WD.envioId='wd'+uid()+uid();WD.paso='revisar';wdPintar();
+}
+function wdEnviar(){
+  var w=WD;if(w.paso!=='revisar')return;
+  w.paso='resultado';w.res={estado:'enviando'};wdPintar();
+  veoPost('/wa-doc/enviar',{envioId:w.envioId,to:w.dest.to,nombre:w.dest.nombre,filename:w.archivo.nombre,document:w.archivo.data,caption:w.caption.trim()}).then(function(r){
+    if(!r||typeof r.ok==='undefined')throw new Error('respuesta');
+    w.res={estado:r.estado||(r.ok?'en_cola':'fallo'),error:r.error||''};
+    if(w===WD)wdPintar();
+    if(w.res.estado==='en_cola'||w.res.estado==='enviado'||w.res.estado==='enviando')wdSeguir(w,0);
+  }).catch(function(e){
+    console.log('wa-doc enviar:',e);
+    // Se cortó la conexión: el servidor sabe si salió. No se ofrece repetir a ciegas.
+    w.res={estado:'sin_confirmar',error:'Se cortó la conexión. Revisa «Últimos envíos» o el chat antes de repetirlo.'};
+    if(w===WD)wdPintar();
+    wdSeguir(w,0);
+  });
+}
+// Consulta al servidor hasta saber si salió (máximo ~1 minuto).
+function wdSeguir(w,n){
+  if(w!==WD||!wdEl('modal-wadoc').classList.contains('open'))return;
+  if(n>=12){if(w.res.estado==='enviando'){w.res={estado:'sin_confirmar',error:'Está tardando mucho. Revisa «Últimos envíos» o el chat antes de repetirlo.'};wdPintar();}return;}
+  setTimeout(function(){
+    veoGet('/wa-doc/estado/'+w.envioId).then(function(r){
+      // El servidor nunca recibió ese envío (se cortó antes de llegar): seguro que no salió.
+      if(r&&r.noExiste&&n>=3){w.res={estado:'fallo',error:'No llegó al servidor por la conexión. No se envió nada.'};if(w===WD&&w.paso==='resultado')wdPintar();return;}
+      if(r&&r.ok&&r.envio){w.res={estado:r.envio.estado,entregado:r.envio.entregado,error:r.envio.error};if(w===WD&&w.paso==='resultado')wdPintar();}
+      if(!(r&&r.ok&&r.envio&&(r.envio.entregado||r.envio.estado==='fallo'||r.envio.estado==='sin_confirmar')))wdSeguir(w,n+1);
+    }).catch(function(){wdSeguir(w,n+1);});
+  },5000);
+}
+function wdEstado(e){
+  if(e.estado==='enviando')return {ic:'⏳',txt:'Enviando…',col:'var(--text)'};
+  if(e.estado==='en_cola')return {ic:'⏳',txt:'En cola, todavía no ha salido',col:'var(--warning)'};
+  if(e.estado==='enviado')return {ic:'✅',txt:e.entregado?'Entregado en su WhatsApp':'Enviado',col:'var(--success)'};
+  if(e.estado==='sin_confirmar')return {ic:'❓',txt:'Sin confirmar',col:'var(--warning)'};
+  return {ic:'❌',txt:'No se envió',col:'var(--danger)'};
+}
+function wdHistorial(){
+  veoGet('/wa-doc/historial').then(function(r){
+    var h=wdEl('wd-hist');if(!h)return;
+    if(!r||!r.ok)throw new Error((r&&r.error)||'error');
+    h.innerHTML=r.envios.length?r.envios.map(function(e){
+      var i=wdEstado(e),f=new Date(e.ts).toLocaleString('es-VE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--border);color:var(--text)">'+i.ic+' <b>'+esc(e.destino||e.to)+'</b>'+(e.to.indexOf('@')<0?' '+esc(e.to):'')+'<br><span style="font-size:12px;color:var(--muted)">'+esc(e.archivo)+' · '+esc(f)+' · '+esc(e.por)+' · '+i.txt+(e.error?' · '+esc(e.error):'')+'</span></div>';
+    }).join(''):'Aún no has enviado archivos desde aquí.';
+  }).catch(function(){var h=wdEl('wd-hist');if(h)h.textContent='No pude cargar los últimos envíos.';});
+}
+
 var REP_OTROS_ABIERTO=false;
 // ── Comparar una lista física de pedidos (papel) con los pedidos de la app ──
 var COMPARAR_LISTA_DEF="293 GENERADORES (VIANIS/SR JORGE)\n396 SUPERMERCADO LEA (VIANIS)\n407 FARMA EXPRESS AMPARO (SR JORGE)\n420 FASTO (SR JORGE)\n433 IBRAHIN ATTA (SR JORGE)\n529 KALDUN CECILIO ACOSTA (JORGE LUIS)\n548 AUTOMERCADO PUNTA DEL SOL (IVANI/SR JORGE)\n555 KALDUN LOS CACTUS (JORGE LUIS)\n568 GRUPO KOREANO (SR JORGE)\n620 INVERSIONES FRONTINO 2023 (CARLOS)\n635 SUPER HOGAR METROPOLIS (VIANIS/JORGE LUIS)\n644 GENERADORES (VIANIS/SR JORGE)\n647 NIZZAR YOUNESEE (JORGE LUIS)\n649 MARAPLUS BARQUISIMETO (SR JORGE)\n652 DISTRIBUIDORA DISEL (SR JORGE)\n653 JORGE LICORES (SR JORGE)\n654 SUPERMERCADO OLANO (SR JORGE)\n665 BRIOS (VIANIS)\n673 REINIMAR ANGELICA PEREZ (CARLOS)\n681 HIERRO MOCA (VIANIS/SR JORGE)\n687 KELVIN SANCHEZ (CARLOS)\n688 INVERSIONES MADRE MIA (VIANIS)\n693 FARMACIA EL SAMAN (CARLOS)\n695 COMERCIAL MI MESA (VIANIS)\n696 FARMA EXPRESS AMPARO (SR JORGE)\n702 DISTRIBUIDORA DE HIERRO EL VIGIA (VIANIS)\n704 D&D INVERSIONES (IVANNI/SR JORGE)\n707 KELVIN SANCHEZ (CARLOS)\n710 DISTRIBUIDORA MOVEN (VIANIS)\n725 SUPER DISTRIBUIDORA CG (JORGE LUIS)\n726 YUSLEYDI CELIS (VIANIS)\n728 DISTRIBUIDORA E INVERSIONES ECONOMARKET GYG (VIANIS)\n730 FARMACIA FARMA EXPRESS MACHIQUES (JORGE LUIS)\n731 FARMACIA 24 HORAS (CARLOS)\n732 SUPERMERCADO SLEDO (JORGE LUIS)\n739 RAY QUINTERO (CARLOS)\n740 INVERSIONES LOPEZ SANDOVAL (VIANIS)\n745 FARMACIA 24 HORAS (CARLOS)\n746 JUSEF ATTA MENDEZ (SR JORGE)\n748 INVERSIONES LA MORENITA (IVANNY)\n749 JOHNNY SANDOVAL (CARLOS)\n750 PANADERIA KALDUN SIERRA MAESTRA (JORGE LUIS)\n757 CODIZULCA (VIANIS)\n758 COMERCIAL DE JESUS (SR JORGE)\n761 JOSE DARIO URDANETA ATENCIO (IVANY)\n763 VERUZKA PAOLA LUZARDO BARBOZA (CARLOS)\n768 JHON ALVARADO (CARLOS/SR JORGE)\n774 FARMA VENEZUELA (SR JORGE)\n775 FARMA VENEZUELA (SR JORGE)\n776 INVERSIONES YUBIA DE LUZ (CARLOS)\n780 MOVILMAR (VIANIS/SR JORGE)\n785 DIXON OLIVERO (JORGE LUIS)\n786 DISTRIBUIDORA E INVERSIONES ECONOMARKET GYG (VIANIS)\n787 KELVIN SANCHEZ (CARLOS)\n791 SUPERMERCADO GRAN ROQUE (CARLOS)\n795 IBRAHIN ATTA (SR JORGE)\n796 HERMANOS ATENCIO (SR JORGE)\n799 D&D INVERSIONES (IVANY/SR JORGE)\n800 D&D INVERSIONES (IVANY/SR JORGE)\n802 EMPRESAS CHIQUINQUIRA (CARLOS)\n804 SUPER HOGAR METROPOLIS (VIANIS)\n805 INVERSIONES MADRE MIA (VIANIS)\n807 DISTRIBUIDORA E INVERSIONES ECONOMARKET GYG (VIANIS)\n821 ALFREDO FRIGORIFICO (a mano)\n827 DIST. E INV. ECONOMARKET (a mano)\n525 FARMA EXPRESS COROMOTO (a mano)\n816 GRUPO PINYTEX (a mano)\n550 KALDUN (a mano, verificar)\n811 KALDUN (a mano)\n826 KALDUN (a mano)";
@@ -6689,7 +6845,7 @@ function listasProvEliminar(id){
 }
 function renderAdmin(c){
   if(SESSION.rol!=='admin'){c.innerHTML='<div class="empty">Acceso denegado</div>';return;}
-  var html='<div class="section-pad"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="sec-label" style="margin:0">Usuarios ('+DB.usuarios.length+')</div><button class="btn btn-dark btn-sm" data-nuevo-usuario="1">+ Agregar</button></div><div class="admin-section">';
+  var html='<div class="section-pad"><button class="btn btn-green" style="width:100%;padding:13px;font-size:14px;margin-bottom:16px" onclick="wdAbrir()">📎 Enviar archivo por WhatsApp</button><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="sec-label" style="margin:0">Usuarios ('+DB.usuarios.length+')</div><button class="btn btn-dark btn-sm" data-nuevo-usuario="1">+ Agregar</button></div><div class="admin-section">';
   DB.usuarios.forEach(function(u){html+='<div class="admin-row"><div class="admin-info"><div class="admin-name">'+u.nombre+'</div><div class="admin-meta">@'+u.username+' - '+u.creado+(u.telefono?' \u00B7 \uD83D\uDCF1':'')+(u.correo?' \u00B7 \u2709\uFE0F':'')+'</div></div><span class="role-badge '+(u.rol==='admin'?'role-admin':'role-emp')+'">'+u.rol+'</span>';html+='<button class="btn btn-ghost btn-sm" data-edit-user="'+u.id+'">Editar</button>';if(u.id!==SESSION.id){html+='<button class="btn btn-red btn-sm" data-del-user="'+u.id+'">Eliminar</button>';}else{html+='<span style="font-size:11px;color:var(--muted)">T&#xFA;</span>';}html+='</div>';});
   html+='</div>';
   html+='<div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px"><div class="sec-label" style="margin:0">🔧 Instaladores ('+(DB.instaladores||[]).length+')</div><button class="btn btn-dark btn-sm" onclick="agregarInstalador()">+ Agregar</button></div><div class="admin-section">';
