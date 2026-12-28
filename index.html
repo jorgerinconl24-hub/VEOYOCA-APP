@@ -1593,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v159 · Estadísticas: los filtros van arriba y los más preguntados del grupo, abajo';
+var APP_VERSION='v160 · Inventario › Armar: cuántas pirámides salen con las partes que hay';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -7497,12 +7497,13 @@ function invCatMoverUb(id,destUb){
 function invValorTotal(){var v=0;invDB().items.forEach(function(it){v+=invStockItem(it.id)*invNum(it.costo);});return v;}
 function invMovsRecientes(itemId,dias){var lim=Date.now()-dias*86400000,s=0;invDB().movs.forEach(function(mv){if(mv.itemId===itemId&&mv.tipo==='SALIDA'&&(mv.ts||0)>=lim)s+=invNum(mv.cant);});return s;}
 function renderInventario(c){
-  var modos=[['existencias','📦 Existencias'],['conteo','📋 Conteo'],['movimientos','🔄 Movimientos'],['muebles','🧩 Muebles'],['catalogo','🗂️ Catálogo'],['ubicaciones','🏬 Ubicaciones'],['ia','🤖 IA']];
+  var modos=[['existencias','📦 Existencias'],['conteo','📋 Conteo'],['movimientos','🔄 Movimientos'],['muebles','🧩 Muebles'],['armado','🧮 Armar'],['catalogo','🗂️ Catálogo'],['ubicaciones','🏬 Ubicaciones'],['ia','🤖 IA']];
   var h='<div class="section-pad" style="padding-bottom:0"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+modos.map(function(m){return '<button class="btn '+(INV_MODO===m[0]?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1;min-width:88px" onclick="invSetModo(\''+m[0]+'\')">'+m[1]+'</button>';}).join('')+'</div><button class="btn btn-blue" style="width:100%;margin-bottom:8px;padding:12px;font-size:15px" onclick="invQrEscanear()">📷 Escanear QR</button></div>';
   if(INV_MODO==='existencias')h+=invRenderExistencias();
   else if(INV_MODO==='conteo')h+=invRenderConteo();
   else if(INV_MODO==='movimientos')h+=invRenderMovs();
   else if(INV_MODO==='muebles')h+=invRenderMuebles();
+  else if(INV_MODO==='armado')h+=arRender();
   else if(INV_MODO==='catalogo')h+=invRenderCatalogo();
   else if(INV_MODO==='ubicaciones')h+=invRenderUbicaciones();
   else if(INV_MODO==='ia')h+=invRenderIA();
@@ -8083,6 +8084,106 @@ function invRcDespGuardar(){
   (r.componentes||[]).forEach(function(c){invMover('SALIDA',c.itemId,d.ub,invNum(c.cant)*d.n,{pedido:ped,via:'QR',motivo:'Despacho pedido #'+ped+' · '+d.n+' × '+r.nombre});});
   guardarDB();INV_RC_DESP=null;cerrarModal('modal-inv');INV_MODO='muebles';renderInventario(document.getElementById('content'));
   toast('✅ Despachado: '+d.n+' × '+r.nombre+' (pedido #'+ped+')','ok');
+}
+// ═══════════════════════════════════════════════════════════
+// QUÉ PUEDO ARMAR — calculadora de pirámides por partes
+// Se pega la lista de partes sueltas (como la manda almacén por WhatsApp) y
+// el servidor (/armado/calcular) dice cuántas pirámides salen, qué cortar y
+// qué falta. Las recetas viven SOLO en el servidor, las mismas del desglose.
+// No mueve inventario: solo calcula. La usan vendedores, almacén y admin.
+// ═══════════════════════════════════════════════════════════
+var AR={linea:'importada',texto:'',parales:'iniciales',pc:10,po:5,pintar:false,apartar:{},res:null,cargando:false,error:'',deApp:'',seq:0},AR_TIMER=null;
+var AR_COLOR={NEGRO:['Negras','#111827'],BLANCO:['Blancas','#94a3b8'],NARANJA:['Naranja','#ea580c'],GRIS:['Grises','#6b7280'],CREMA:['Crema','#d6b981'],AZUL:['Azules','#1d4ed8'],CELESTE:['Celestes','#0ea5e9'],VERDE:['Verdes','#16a34a'],ROJO:['Rojas','#dc2626'],AMARILLO:['Amarillas','#eab308']};
+function arRender(){
+  var h='<div class="section-pad" style="padding-top:0">';
+  h+='<div style="font-size:16px;font-weight:800;margin-bottom:2px">🧮 Qué puedo armar</div><div style="font-size:12px;color:#64748b;margin-bottom:10px">Pega las partes que hay y te dice cuántas pirámides puedes armar, qué cortar y qué falta. Solo calcula, no cambia el inventario.</div>';
+  h+='<div class="sfield" style="margin-bottom:10px"><label>Línea</label><div style="display:flex;gap:6px">'+[['importada','Importada'],['nacional','Orión / El Sol'],['colven','Colven']].map(function(l){return '<button class="btn '+(AR.linea===l[0]?'btn-dark':'btn-ghost')+'" style="flex:1;padding:10px 4px;font-size:13px" onclick="arLinea(\''+l[0]+'\')">'+l[1]+'</button>';}).join('')+'</div></div>';
+  if(AR.linea==='colven')return h+'<div id="ar-colven" style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;font-size:13px;color:#78350f"><b>Falta la receta de Colven.</b><br>Hay que cargar qué partes lleva cada pirámide Colven. Mientras tanto no se calcula, para no darte un número equivocado.</div></div>';
+  h+='<div class="sfield" style="margin-bottom:8px"><label>Lista de partes</label><textarea id="ar-texto" rows="9" style="font-size:14px;line-height:1.45" placeholder="'+(AR.linea==='nacional'?'Negro&#10;Paño 1.20*0.35   60&#10;Espaldar grande 1.80*1.20   6&#10;Paral central 1.80*0.35   12&#10;Corona 1.20   6&#10;…':'Negro&#10;Paño 1.20*0.35   656&#10;Espaldar 1.20*0.30   108&#10;Paral central 1.80*0.35   40&#10;…&#10;Blanco&#10;Paño cabezal 0.77*0.35   123')+'" oninput="AR.texto=this.value;AR.deApp=\'\'">'+esc(AR.texto)+'</textarea></div>';
+  h+='<div style="display:flex;gap:6px;margin-bottom:6px"><button class="btn btn-ghost btn-sm" style="flex:1;padding:9px" onclick="arDeInventario()">📦 Usar lo cargado en la app</button><button class="btn btn-ghost btn-sm" style="padding:9px 14px" onclick="arLimpiar()">Limpiar</button></div>';
+  if(AR.deApp)h+='<div id="ar-viejo" style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-size:12px;color:#78350f;margin-bottom:8px">⚠️ '+esc(AR.deApp)+'</div>';
+  h+='<div class="sfield" style="margin:10px 0"><label>Parales</label><select onchange="AR.parales=this.value;arRecalcular()"><option value="iniciales"'+(AR.parales==='iniciales'?' selected':'')+'>Cada pirámide sola: 2 parales</option><option value="continuas"'+(AR.parales==='continuas'?' selected':'')+'>Todas seguidas en una fila: pirámides + 1</option></select></div>';
+  h+='<div class="sfield-row"><div class="sfield" style="margin-bottom:10px"><label>Entrepaños central</label><input type="number" inputmode="numeric" min="3" max="30" value="'+AR.pc+'" onchange="AR.pc=arPanos(this,10,3);arRecalcular()"></div><div class="sfield" style="margin-bottom:10px"><label>Cabezal y pared</label><input type="number" inputmode="numeric" min="2" max="30" value="'+AR.po+'" onchange="AR.po=arPanos(this,5,2);arRecalcular()"></div></div>';
+  h+='<button class="btn btn-green" id="ar-calc" style="width:100%;padding:13px;font-size:15px" onclick="AR.apartar={};arCalcular(true)">Calcular</button>';
+  return h+'<div id="ar-res" style="margin-top:12px;scroll-margin-top:72px">'+arResHTML()+'</div></div>';
+}
+function arPanos(el,def,min){var n=Math.round(invNum(el.value));if(!(n>=min&&n<=30))n=def;el.value=n;return n;}
+function arVer(){renderInventario(document.getElementById('content'));}
+function arLinea(l){if(AR.linea===l)return;AR.linea=l;AR.res=null;AR.error='';AR.apartar={};AR.cargando=false;AR.seq++;if(AR.deApp){AR.texto='';AR.deApp='';}arVer();}
+function arLimpiar(){AR.texto='';AR.res=null;AR.error='';AR.apartar={};AR.deApp='';AR.cargando=false;AR.seq++;arVer();}
+function arPintar(){var e=document.getElementById('ar-res');if(e)e.innerHTML=arResHTML();}
+// Llena la lista con las partes de la línea que están en el inventario de la app.
+function arDeInventario(){
+  var nac=AR.linea==='nacional',inv=invDB();
+  var ls=inv.items.filter(function(it){
+    var n=it.nombre||'';
+    if(!/paral|espaldar|pa[ñn]o|corona|chambrana|soporte|tornillo|perfil/i.test(n)||/esquel|estante|\brack|\brat\b|m[oó]dulo|gluten|pelotas|acr[ií]lico|gancho|acanalad|lamina|extensi[oó]n|\bmini\b|colven/i.test(n)||it.inactivo||invStockItem(it.id)<=0)return false;
+    var esNac=/nacional|\bsol\b|ori[oó]n|con perfil|derecho|izquierdo/i.test(n);
+    return nac?(esNac&&!/importad/i.test(n)):!esNac;
+  }).map(function(it){return String(it.nombre).replace(/\s+/g,' ').trim()+': '+Math.floor(invStockItem(it.id));});
+  if(!ls.length){toast('No hay partes de esta línea cargadas en el inventario','warn');return;}
+  if(AR.texto.trim()&&!AR.deApp&&!confirm('¿Cambiar la lista que pegaste por lo cargado en la app?'))return;
+  var ult=(inv.movs||[]).reduce(function(m,x){return (x.ts||0)>(m.ts||0)?x:m;},{});
+  AR.texto=ls.join('\n');AR.apartar={};AR.res=null;AR.error='';
+  AR.deApp='Es lo que dice la app'+(ult.fecha?', con último movimiento el '+ult.fecha:'')+'. Si no se ha contado desde entonces, confirma con almacén antes de ofrecerlo.';
+  arVer();arCalcular(true);
+}
+function arRecalcular(){if(AR.res)arCalcular();}
+function arApartar(k,d){
+  AR.apartar[k]=Math.max(0,(AR.apartar[k]||0)+d);
+  clearTimeout(AR_TIMER);AR_TIMER=setTimeout(function(){arCalcular();},350);arPintar();
+}
+function arCalcular(bajar){
+  if(!AR.texto.trim()){toast('Pega primero la lista de partes','err');return;}
+  var seq=++AR.seq,ctl=window.AbortController?new AbortController():null,fin=false;
+  AR.cargando='Calculando…';AR.error='';arPintar();
+  var lento=setTimeout(function(){if(!fin&&seq===AR.seq){AR.cargando='El servidor está despertando, espera un momento…';arPintar();}},6000);
+  var corte=setTimeout(function(){if(!fin&&ctl)ctl.abort();},90000);
+  fetch(VEO_API+'/armado/calcular',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl?ctl.signal:undefined,body:JSON.stringify({linea:AR.linea,texto:AR.texto,parales:AR.parales,panosCentral:AR.pc,panosOtros:AR.po,pintar:AR.pintar,apartar:AR.apartar})})
+    .then(function(r){return r.json();}).then(function(d){if(seq!==AR.seq)return;if(d&&d.ok)AR.res=d;else{AR.res=null;AR.error=(d&&d.error)||'No se pudo calcular';}})
+    .catch(function(){if(seq===AR.seq)AR.error='No se pudo conectar con el servidor. Tu lista sigue aquí; toca Calcular otra vez.';})
+    .then(function(){fin=true;clearTimeout(lento);clearTimeout(corte);if(seq!==AR.seq)return;AR.cargando=false;arPintar();var e=document.getElementById('ar-res');if(bajar&&e&&e.scrollIntoView)e.scrollIntoView({behavior:'smooth',block:'start'});});
+}
+// "9 centrales de 1.80"
+function arCuantas(n,nombre){var m=/^(Central|Cabezal|De pared) (.*)$/.exec(nombre);if(!m)return n+' '+esc(nombre);return n+' '+({Central:n===1?'central':'centrales',Cabezal:n===1?'cabezal':'cabezales'}[m[1]]||'de pared')+' de '+esc(m[2]);}
+function arLista(l){var t=l.map(function(x){return esc(x.texto);});return t.length>1?t.slice(0,-1).join(', ')+' y '+t[t.length-1]:(t[0]||'');}
+function arCortes(cs){return cs.map(function(c){var l=c.de.replace('espaldar ','');return '✂️ Corta <b>'+c.cant+'</b> '+(c.cant===1?'espaldar':'espaldares')+' de '+esc(l)+' por la mitad: salen <b>'+c.salen+'</b> de '+esc(c.a.replace('espaldar ',''))+'.';}).join('<br>');}
+function arResHTML(){
+  var h='';
+  if(AR.cargando)h+='<div id="ar-carga" style="text-align:center;font-size:13px;color:#64748b;padding:8px">⏳ '+esc(AR.cargando)+'</div>';
+  if(AR.error)h+='<div id="ar-error" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:13px;color:#991b1b">'+esc(AR.error)+'</div>';
+  var r=AR.res;if(!r)return h;
+  h='<div style="'+(AR.cargando?'opacity:.6':'')+'">'+h;
+  // Lo que no se pudo leer va ARRIBA: si falta una parte, el número puede estar corto.
+  if(r.noLeidas.length)h+='<div id="ar-noleidas" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#7f1d1d"><b>No pude leer '+r.noLeidas.length+(r.noLeidas.length===1?' línea':' líneas')+', y no '+(r.noLeidas.length===1?'está':'están')+' en la cuenta</b>'+r.noLeidas.slice(0,40).map(function(x){return '<div style="margin-top:4px">“'+esc(x.linea)+'”: '+esc(x.motivo)+'</div>';}).join('')+(r.noLeidas.length>40?'<div style="margin-top:4px">… y '+(r.noLeidas.length-40)+' más</div>':'')+'</div>';
+  if(r.repetidas.length)h+='<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#78350f"><b>Hay líneas repetidas y las sumé.</b> Revisa si pegaste la lista dos veces: '+r.repetidas.slice(0,5).map(function(x){return '“'+esc(x)+'”';}).join(', ')+(r.repetidas.length>5?'…':'')+'</div>';
+  if(!r.colores.length)h+='<div class="empty" style="padding:24px 10px">No encontré partes de esta línea en la lista.</div>';
+  if(r.colores.some(function(c){return c.pintar.length;}))h+='<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" '+(AR.pintar?'checked':'')+' onchange="AR.pintar=this.checked;arCalcular()" style="width:18px;height:18px"> Contar también las piezas por pintar</label>';
+  r.colores.forEach(function(c){
+    var n=AR_COLOR[c.color]||[c.color,'#64748b'],p=c.plan;
+    h+='<div class="ar-color" data-color="'+esc(c.color)+'" style="margin-bottom:18px"><div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="width:14px;height:14px;border-radius:50%;border:1px solid #cbd5e1;background:'+(c.color==='BLANCO'?'#fff':n[1])+'"></span><b style="font-size:16px">'+esc(n[0])+'</b></div>';
+    if(!c.modelos.length){h+='<div class="card" style="padding:12px;font-size:13px;color:#64748b">Hay partes de este color, pero la lista no trae parales, así que no sale ninguna pirámide.</div></div>';return;}
+    var partes=c.apartadas.map(function(x){return arCuantas(x.n,x.nombre)+(x.conAlternativa?' (apartadas, por confirmar)':' (apartadas)');}).concat(p.items.map(function(x){return arCuantas(x.n,x.nombre);}));
+    h+='<div class="ar-plan card" style="padding:12px;background:'+(p.total?'#f0fdf4':'#fef2f2')+';border-color:'+(p.total?'#bbf7d0':'#fecaca')+'"><div style="font-size:15px;font-weight:800;color:'+(p.total?'#166534':'#991b1b')+'">'+(p.total?(p.exacto?'En total puedes armar ':'En total puedes armar al menos ')+p.total:'No sale ninguna completa')+'</div>'+(partes.length?'<div style="font-size:13px;margin-top:3px">'+partes.join(' + ')+'</div>':'')+(p.cortes.length?'<div style="font-size:13px;margin-top:6px">'+arCortes(p.cortes)+'</div>':'')+'</div>';
+    c.noAlcanza.forEach(function(x){h+='<div class="ar-noalcanza" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:12px;color:#991b1b">No alcanza para apartar '+arCuantas(x.n,x.nombre)+', así que no las desconté. Faltan '+arLista(x.falta)+'.</div>';});
+    if(c.modelos.length>1)h+='<div style="font-size:12px;color:#64748b;margin:0 2px 8px">Cada número es lo máximo de ese tipo solo. No se suman entre sí, porque usan las mismas partes.</div>';
+    c.modelos.forEach(function(m){
+      var k=c.color+'|'+m.key,ap=AR.apartar[k]||0,ps='margin-top:6px;font-size:13px;line-height:1.4';
+      h+='<div class="ar-mod card" data-k="'+esc(k)+'" style="padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div style="font-size:15px;font-weight:700">'+esc(m.nombre)+'</div><div style="text-align:right;white-space:nowrap"><span class="ar-n" style="font-size:26px;font-weight:800;color:'+(m.max?'#16a34a':'#dc2626')+'">'+m.max+'</span><span style="font-size:11px;color:#64748b"> '+(m.apartadas?'más':m.max===1?'completa':'completas')+'</span></div></div>';
+      if(m.cortes.length)h+='<div style="'+ps+'">'+arCortes(m.cortes)+'</div>';
+      if(m.faltaSiguiente.length)h+='<div style="'+ps+'"><b>'+(m.max||m.apartadas?'Para una más faltan:':'Para la primera faltan:')+'</b> '+arLista(m.faltaSiguiente)+'.</div>';
+      if(m.conEspaldares)h+='<div style="'+ps+';color:#475569">Solo por espaldares: llegas a <b>'+m.conEspaldares.max+'</b> si consigues '+arLista(m.conEspaldares.falta)+'.</div>';
+      if(m.alternativa)h+='<div class="ar-alt" style="'+ps+';background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;color:#78350f"><b>Por confirmar: hasta '+m.alternativa.max+'</b> si '+(m.alternativa.conAlternativa===m.alternativa.max?'cada una lleva':m.alternativa.conAlternativa+' de ellas llevan')+' '+arLista(m.alternativa.espaldares)+', en vez de los de 0.25. Queda del mismo alto. Pregunta antes de ofrecerla así.</div>';
+      h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px"><details style="font-size:12px;color:#475569;flex:1"><summary style="cursor:pointer;padding:4px 0">Qué lleva una</summary><div style="margin-top:4px">'+m.lleva.map(function(x){return esc(x.texto);}).join('<br>')+'</div></details><div style="display:flex;align-items:center;gap:6px;align-self:flex-start"><span style="font-size:12px;color:#64748b">Apartar</span><button class="btn btn-ghost" aria-label="Apartar una menos" style="width:36px;height:36px;padding:0;font-size:18px" onclick="arApartar(\''+esc(k)+'\',-1)" '+(ap?'':'disabled')+'>−</button><b class="ar-ap" style="min-width:20px;text-align:center">'+ap+'</b><button class="btn btn-ghost" aria-label="Apartar una más" style="width:36px;height:36px;padding:0;font-size:18px" onclick="arApartar(\''+esc(k)+'\',1)">+</button></div></div></div>';
+    });
+    if(c.supone.length)h+='<div class="ar-supone" style="font-size:12px;color:#78350f;margin:2px 2px 6px">⚠️ La lista no dice cuántos hay de: '+c.supone.map(esc).join(', ')+'. La cuenta supone que alcanzan.</div>';
+    if(c.pintar.length)h+='<div class="ar-pintar" style="font-size:12px;color:#475569;margin:2px 2px 6px">🎨 Por pintar: '+arLista(c.pintar)+(r.contoPintar?' (contadas).':' (sin contar).')+'</div>';
+    if(c.sinUsar.length)h+='<details style="font-size:12px;color:#64748b;margin:2px"><summary style="cursor:pointer;padding:4px 0">'+c.sinUsar.length+(c.sinUsar.length===1?' parte leída que no entra':' partes leídas que no entran')+' en estas pirámides</summary>'+c.sinUsar.map(function(x){return '<div style="margin-top:3px">'+esc(x.linea)+': '+esc(x.motivo)+'</div>';}).join('')+'</details>';
+    h+='</div>';
+  });
+  if(r.otras.length)h+='<details id="ar-otras" style="font-size:12px;color:#64748b;margin-bottom:8px"><summary style="cursor:pointer;padding:4px 0">'+r.otras.length+(r.otras.length===1?' línea fuera':' líneas fuera')+' de la cuenta</summary>'+r.otras.map(function(x){return '<div style="margin-top:3px">“'+esc(x.linea)+'”: '+esc(x.motivo)+'</div>';}).join('')+'</details>';
+  h+='<div id="ar-base" style="font-size:11px;color:#94a3b8">Leí '+r.leidas+(r.leidas===1?' parte':' partes')+'. '+(r.parales==='continuas'?'Parales: centrales y de pared en una sola fila, pirámides + 1; cabezales, 2 cada uno.':'Parales: 2 por pirámide.')+' Entrepaños: '+r.panosCentral+' por central y '+r.panosOtros+' por cabezal o pared.'+(r.linea==='IMP'?' De cada espaldar de 0.30 salen dos de 0.15. La base del cabezal puede ser de 0.35 o 0.40.':'')+'</div>';
+  return h+'</div>';
 }
 // ═══════════════════════════════════════════════════════════
 // CONTEO FÍSICO / CARGA INICIAL (dentro de Inventario)
