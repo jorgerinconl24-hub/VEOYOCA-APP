@@ -1590,7 +1590,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v156 · Campañas Meta: top de campañas de los últimos 7 o 30 días';
+var APP_VERSION='v156 · Campañas Meta: top de 7 o 30 días y si cada campaña mejora o empeora';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2786,6 +2786,14 @@ function campResumen(nuevo){
   return CAMP_RES[n];
 }
 function campDias(n){CAMP_DIAS=n;campRefrescar();}
+// Cómo va la campaña: últimos 7 días contra los 7 anteriores y, en la vista de 30, semana por semana.
+function campTendenciaHTML(c){
+  var t=c.tendencia,h='',dm=function(y){var p=String(y||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';};
+  if(t)h+='<div style="margin-top:2px;color:'+({mejor:'#16a34a',peor:'#dc2626'}[t.tipo]||'var(--muted)')+'">'+({mejor:'📈',peor:'📉',igual:'➡️',pausa:'⏸',nueva:'🆕'}[t.tipo]||'•')+' '+esc(t.texto)+'</div>';
+  if((c.semanas||[]).length)h+='<div style="margin-top:2px;color:var(--muted);font-size:11px">Por semana: '+c.semanas.map(function(s){
+    return dm(s.desde)+' al '+dm(s.hasta)+' '+(!s.gasto?'sin publicidad':s.contactos?'<b>$'+fmtMoney(s.gasto/s.contactos)+'</b> ('+s.contactos+')':'$'+fmtMoney(s.gasto)+' sin contactos');}).join(' · ')+'</div>';
+  return h;
+}
 function campResumenHTML(){
   var r=campResumen(false);
   var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
@@ -2802,9 +2810,11 @@ function campResumenHTML(){
     var rc=c.rec||{};
     h+='<div style="padding:8px 0;border-top:1px solid #eee;font-size:12px"><b>'+(i+1)+'. '+esc(c.nombre)+'</b>: '+(c.contactos?'$'+fmtMoney(c.cpc)+' por contacto ('+c.contactos+' con $'+fmtMoney(c.gasto)+')':'$'+fmtMoney(c.gasto)+' sin contactos')
       +' · prospectos '+(c.prospectos||0)+' · ventas '+(c.ventas||0)+(c.monto?' ($'+fmtMoney(c.monto)+')':'')
+      +campTendenciaHTML(c)
       +'<div style="color:'+(col[rc.tono]||'inherit')+';margin-top:2px">'+(ico[rc.tono]||'')+' '+esc(rc.texto||'')+'</div></div>';
   });
   if(!(d.campanas||[]).length)h+='<div style="font-size:12px;color:var(--muted)">No hubo gasto en Meta en esos días.'+(CAMP_DIAS===7?' <button class="btn btn-ghost btn-sm" onclick="campDias(30)">Ver últimos 30 días</button>':'')+'</div>';
+  if((d.enPausa||[]).length)h+='<div style="font-size:12px;color:var(--muted);padding-top:8px">⏸ Con publicidad la semana anterior y sin publicidad estos 7 días (no es una caída): '+d.enPausa.map(esc).join(' · ')+'.</div>';
   return h+'</div>';
 }
 function campRefrescar(){var el=document.getElementById('camp-panel');if(el)el.innerHTML=campPanelHTML();}
