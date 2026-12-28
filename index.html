@@ -1590,7 +1590,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v155 · Generar Reporte sale con el filtro, la ciudad y la búsqueda que tengas puestos';
+var APP_VERSION='v156 · Campañas Meta: top de campañas de los últimos 7 o 30 días';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2770,30 +2770,41 @@ function campMetaGasto(clave,desde,hasta){
   return CAMP_META[clave];
 }
 // Resumen diario que arma el servidor a las 12 pm (top de campañas con recomendación).
-var CAMP_RES=null;
+// CAMP_RES[7] es el diario; CAMP_RES[30] se arma en el servidor al pedirlo.
+var CAMP_RES={};
+var CAMP_DIAS=7;
 function campResumen(nuevo){
-  if(!nuevo&&CAMP_RES&&(CAMP_RES.estado==='cargando'||Date.now()-(CAMP_RES.ts||0)<10*60*1000))return CAMP_RES;
-  CAMP_RES={estado:'cargando',ts:Date.now(),d:CAMP_RES&&CAMP_RES.d};
-  fetch(VEO_API+'/resumen-campanas'+(nuevo?'?nuevo=1':'')).then(function(r){return r.json();}).then(function(d){
-    CAMP_RES=d&&d.ok?{estado:'ok',d:d,ts:Date.now()}:{estado:'error',error:(d&&d.error)||'sin respuesta',ts:Date.now()};campRefrescar();
-  }).catch(function(){CAMP_RES={estado:'error',error:'sin conexión con el servidor',ts:Date.now()};campRefrescar();});
-  return CAMP_RES;
+  var n=CAMP_DIAS,c=CAMP_RES[n];
+  if(!nuevo&&c&&(c.estado==='cargando'||Date.now()-(c.ts||0)<10*60*1000))return c;
+  CAMP_RES[n]={estado:'cargando',ts:Date.now(),d:c&&c.d};
+  var q=[];if(n===30)q.push('dias=30');if(nuevo)q.push('nuevo=1');
+  fetch(VEO_API+'/resumen-campanas'+(q.length?'?'+q.join('&'):'')).then(function(r){return r.json();}).then(function(d){
+    // Un servidor sin actualizar ignora dias=30 y manda la semana: no mostrarla como si fuera el mes.
+    if(d&&d.ok&&n===30&&d.dias!==30)d={ok:false,error:'el servidor todavía no tiene los 30 días'};
+    CAMP_RES[n]=d&&d.ok?{estado:'ok',d:d,ts:Date.now()}:{estado:'error',error:(d&&d.error)||'sin respuesta',ts:Date.now()};campRefrescar();
+  }).catch(function(){CAMP_RES[n]={estado:'error',error:'sin conexión con el servidor',ts:Date.now()};campRefrescar();});
+  return CAMP_RES[n];
 }
+function campDias(n){CAMP_DIAS=n;campRefrescar();}
 function campResumenHTML(){
   var r=campResumen(false);
   var h='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
-  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-size:14px;font-weight:700">🏆 Top de campañas, últimos 7 días</div><button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="campResumen(true);campRefrescar()">↻ Actualizar</button></div>';
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><div style="font-size:14px;font-weight:700">🏆 Top de campañas, últimos '+CAMP_DIAS+' días</div><div style="margin-left:auto;display:flex;gap:6px;align-items:center">';
+  [7,30].forEach(function(n){h+='<button class="btn btn-sm '+(CAMP_DIAS===n?'btn-dark':'btn-ghost')+'" onclick="campDias('+n+')">'+n+' días</button>';});
+  h+='<button class="btn btn-ghost btn-sm" onclick="campResumen(true);campRefrescar()">↻ Actualizar</button></div></div>';
   if(!r.d){h+='<div style="font-size:12px;color:'+(r.estado==='error'?'#b45309':'var(--muted)')+'">'+(r.estado==='error'?'No se pudo armar el resumen ('+esc(r.error)+').':'Armando el resumen…')+'</div></div>';return h;}
   var d=r.d,t=d.total||{},col={bien:'#16a34a',ojo:'#b45309',mal:'#dc2626'},ico={bien:'✅',ojo:'⚠️',mal:'🔴'};
   var dm=function(y){var p=String(y||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';};
-  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Del '+dm(d.desde)+' al '+dm(d.hasta)+'. Gasto $'+fmtMoney(t.gasto)+' · '+(t.contactos||0)+' contactos nuevos'+(t.contactos?' · $'+fmtMoney(t.gasto/t.contactos)+' por contacto':'')+' · '+(t.prospectos||0)+' prospectos reales · '+(t.ventas||0)+(t.ventas===1?' venta':' ventas')+(t.ventas?' · $'+fmtMoney(t.gasto/t.ventas)+' por venta':'')+'. Te llega también por WhatsApp cada día a las 12 pm.</div>';
+  h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Del '+dm(d.desde)+' al '+dm(d.hasta)+'. Gasto $'+fmtMoney(t.gasto)+' · '+(t.contactos||0)+' contactos nuevos'+(t.contactos?' · $'+fmtMoney(t.gasto/t.contactos)+' por contacto':'')+' · '+(t.prospectos||0)+' prospectos reales · '+(t.ventas||0)+(t.ventas===1?' venta':' ventas')+(t.ventas?' · $'+fmtMoney(t.gasto/t.ventas)+' por venta':'')+'.'+(CAMP_DIAS===7?' Te llega también por WhatsApp cada día a las 12 pm.':'')+'</div>';
+  // La campaña de cada cliente se guarda desde el 14/12/2026: antes de esa fecha no se sabe de cuál vino.
+  if(d.desde&&d.desde<'2026-12-14')h+='<div style="font-size:12px;color:#b45309;margin-bottom:8px">Los prospectos y las ventas por campaña salen incompletos: la app empezó a guardar la campaña de cada cliente el 14/12. El gasto, los contactos y el costo por contacto sí son del periodo completo.</div>';
   (d.campanas||[]).forEach(function(c,i){
     var rc=c.rec||{};
     h+='<div style="padding:8px 0;border-top:1px solid #eee;font-size:12px"><b>'+(i+1)+'. '+esc(c.nombre)+'</b>: '+(c.contactos?'$'+fmtMoney(c.cpc)+' por contacto ('+c.contactos+' con $'+fmtMoney(c.gasto)+')':'$'+fmtMoney(c.gasto)+' sin contactos')
       +' · prospectos '+(c.prospectos||0)+' · ventas '+(c.ventas||0)+(c.monto?' ($'+fmtMoney(c.monto)+')':'')
       +'<div style="color:'+(col[rc.tono]||'inherit')+';margin-top:2px">'+(ico[rc.tono]||'')+' '+esc(rc.texto||'')+'</div></div>';
   });
-  if(!(d.campanas||[]).length)h+='<div style="font-size:12px;color:var(--muted)">No hubo gasto en Meta en esos días.</div>';
+  if(!(d.campanas||[]).length)h+='<div style="font-size:12px;color:var(--muted)">No hubo gasto en Meta en esos días.'+(CAMP_DIAS===7?' <button class="btn btn-ghost btn-sm" onclick="campDias(30)">Ver últimos 30 días</button>':'')+'</div>';
   return h+'</div>';
 }
 function campRefrescar(){var el=document.getElementById('camp-panel');if(el)el.innerHTML=campPanelHTML();}
