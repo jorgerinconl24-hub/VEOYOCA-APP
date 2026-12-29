@@ -1593,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v160 · Inventario › Armar: cuántas pirámides salen con las partes que hay';
+var APP_VERSION='v161 · Estadísticas › Atendidos: clientes que atendió cada vendedor, por fecha';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2726,8 +2726,11 @@ function cotUIstats(){
   // 15) ESTADÍSTICAS DE VENTA — TOP PRODUCTOS POR MES (desde la descripción de los pedidos)
   PN.topmes=statTopProductosMesHTML(DB.pedidos||[],tablaAbrir);
 
+  // 16) ATENDIDOS por vendedor y por fecha
+  PN.atendidos='<div id="at-box">'+atPanelHTML()+'</div>';
+
   // ── SELECTOR (chips) ─────────────────────────────────────────
-  var chips=[['resumen','📊 Resumen'],['embudo','🔻 Embudo'],['sinatender','🔴 Sin atender']];
+  var chips=[['resumen','📊 Resumen'],['atendidos','👥 Atendidos'],['embudo','🔻 Embudo'],['sinatender','🔴 Sin atender']];
   if(esDuenoJorge())chips.push(['atencion','⏱ Atención']);
   chips=chips.concat([['objeciones','🚫 Por qué no compran'],['fuentes','📣 Fuentes'],['campanas','📢 Campañas Meta'],['ciudades','🏙️ Ciudades'],['tiposnegocio','🏪 Tipos de negocio'],['pordia','🗓️ Por día'],['preguntados','❓ Preguntados'],['cotizados','🔝 Cotizados'],['cerrados','✅ Más vendidos'],['topmes','📈 Top productos por mes'],['cotizbot','🏗️ Cotizaciones bot'],['vendedores','🧑‍💼 Vendedores'],['pedidos','🚚 Pedidos']]);
   var keysSet={};chips.forEach(function(c){keysSet[c[0]]=true;});
@@ -2744,6 +2747,112 @@ function cotUIstats(){
   return h;
 }
 var STAT_SEL='resumen';
+// ═══════════════════════════════════════════════════════════
+// CLIENTES ATENDIDOS POR VENDEDOR (Estadísticas › 👥 Atendidos)
+// Cuenta clientes DISTINTOS que cada vendedor trabajó en la app entre dos
+// fechas: seguimiento escrito, resultado marcado o presupuesto enviado.
+// Lo que hace el bot no cuenta. Si solo se editó la ficha, sin anotar qué pasó,
+// se muestra aparte (y solo se conoce la ÚLTIMA edición de cada cliente).
+// ═══════════════════════════════════════════════════════════
+var AT={d:null,h:null,vend:''};
+var AT_PRINCIPALES=[{n:'Carlos Arcay',rx:/^carlos\b(?!.*\brincon)/},{n:'Viannis Aranguibel',rx:/^vian+[iy]s?\b/},{n:'Ivany Barrios',rx:/^[iy]van[iy]\b/}];
+var _AT_DIAS=['dom','lun','mar','mié','jue','vie','sáb'];
+function _atHoy(n){var d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(n||0));}
+function _atVend(u){
+  var t=String(u||'').trim(),n=_statNorm(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  for(var i=0;i<AT_PRINCIPALES.length;i++)if(AT_PRINCIPALES[i].rx.test(n))return AT_PRINCIPALES[i].n;
+  return t;
+}
+function _atRango(){if(!AT.d){AT.d=_atHoy();AT.h=_atHoy();}return {a:AT.d.getTime(),b:AT.h.getTime()};}
+// Minutos del día de una hora escrita '14:30' o '02:30 p. m.'
+function _atMin(x){var m=String(x||'').match(/(\d{1,2}):(\d{2})/);if(!m)return 0;var h=+m[1];if(/p\.?\s*m/i.test(x)&&h<12)h+=12;if(/a\.?\s*m/i.test(x)&&h===12)h=0;return h*60+(+m[2]);}
+// {vendedor:{cl:{idCliente:{cl,ts,hora,txt,dias}},dias:{ts:{id:1}},edit:{id:1}}}
+function atDatos(){
+  var R=_atRango(),out={};
+  AT_PRINCIPALES.forEach(function(p){out[p.n]={cl:{},dias:{},edit:{}};});
+  function de(v){return out[v]||(out[v]={cl:{},dias:{},edit:{}});}
+  function anotar(v,cl,d,hr,txt){
+    if(!v||!d)return;var t=_pvDia(d).getTime();if(t<R.a||t>R.b)return;
+    var o=de(v),ts=t+_atMin(hr)*60000,x=o.cl[cl.id];
+    if(!x||ts>=x.ts)o.cl[cl.id]={cl:cl,ts:ts,hora:hr||'',f:_pvFmt(d),txt:txt};
+    (o.dias[t]=o.dias[t]||{})[cl.id]=1;
+  }
+  (DB.clientes||[]).forEach(function(cl){
+    if(!cl||!cl.id)return;
+    (cl.seguimientos||[]).forEach(function(sg){
+      if(!sg||!String(sg.usuario||'').trim()||esSegBot(sg))return;
+      anotar(_atVend(sg.usuario),cl,_pvParse(sg.fecha),sg.hora,sg.texto||sg.resultado||'');
+    });
+  });
+  pvTodos().forEach(function(p){if(p.vend!=='Sin vendedor')anotar(_atVend(p.vend),p.cl,p.d,p.hora,'Presupuesto enviado'+(p.nro?' Nº '+p.nro:''));});
+  (DB.clientes||[]).forEach(function(cl){
+    if(!cl||!cl.id||!cl.editadoPor||esSegBot({usuario:cl.editadoPor}))return;
+    var d=_pvParse(cl.ultimaEdicion);if(!d)return;var t=d.getTime();if(t<R.a||t>R.b)return;
+    var o=de(_atVend(cl.editadoPor));if(!o.cl[cl.id])o.edit[cl.id]=1;
+  });
+  return out;
+}
+function atPreset(k){
+  if(k==='hoy'){AT.d=_atHoy();AT.h=_atHoy();}
+  else if(k==='ayer'){AT.d=_atHoy(-1);AT.h=_atHoy(-1);}
+  else{var w=new Date().getDay();AT.d=_atHoy(w===0?-6:1-w);AT.h=_atHoy();}
+  atPintar();
+}
+// Con un solo día elegido, cambiar "Desde" mueve ese día; el rango se abre con "Hasta".
+function atFecha(cual,v){
+  var p=String(v||'').split('-');if(p.length!==3||+p[0]<2000)return;
+  var d=new Date(+p[0],+p[1]-1,+p[2]);if(isNaN(d.getTime()))return;
+  _atRango();
+  if(cual==='d'){var uno=AT.d.getTime()===AT.h.getTime();AT.d=d;if(uno||AT.h<d)AT.h=d;}
+  else{AT.h=d;if(AT.d>d)AT.d=d;}
+  atPintar();
+}
+function atVend(v){AT.vend=AT.vend===v?'':v;atRefrescar();}
+function atPintar(){var b=document.getElementById('at-box');if(b)b.innerHTML=atPanelHTML();}
+function atRefrescar(){var b=document.getElementById('at-res');if(b)b.innerHTML=atResHTML();}
+function atAbrir(id){goTab('ventas',document.getElementById('nb-ventas'));setTimeout(function(){abrirCliente(id,true);},250);}
+function atPanelHTML(){
+  var R=_atRango(),h0=_atHoy().getTime(),ay=_atHoy(-1).getTime(),w=new Date().getDay(),lu=_atHoy(w===0?-6:1-w).getTime();
+  var bt=function(k,l,on){return '<button class="btn '+(on?'btn-dark':'btn-ghost')+' btn-sm" style="flex:1" onclick="atPreset(\''+k+'\')">'+l+'</button>';};
+  var inp=function(c,l,d){return '<label style="flex:1;min-width:0;font-size:12px;font-weight:600;color:#475569">'+l+'<input type="date" value="'+_campKey(d)+'" onchange="atFecha(\''+c+'\',this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:3px;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:16px;background:#fff"></label>';};
+  return '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px">'
+    +'<div style="font-size:14px;font-weight:700;margin-bottom:8px">👥 Clientes atendidos por vendedor</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:10px">'+bt('hoy','Hoy',R.a===h0&&R.b===h0)+bt('ayer','Ayer',R.a===ay&&R.b===ay)+bt('sem','Esta semana',R.a===lu&&R.b===h0&&lu!==h0)+'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:12px">'+inp('d','Desde',AT.d)+inp('h','Hasta',AT.h)+'</div>'
+    +'<div id="at-res">'+atResHTML()+'</div></div>';
+}
+function atResHTML(){
+  var R=_atRango(),D=atDatos(),uno=R.a===R.b;
+  var cnt=function(o){return Object.keys(o).length;};
+  var pr=AT_PRINCIPALES.map(function(p){return p.n;});
+  var otros=Object.keys(D).filter(function(v){return pr.indexOf(v)<0;}).sort(function(a,b){return cnt(D[b].cl)-cnt(D[a].cl);});
+  var lab=function(d){return _AT_DIAS[d.getDay()]+' '+_pvFmt(d).slice(0,5);};
+  var h='<div style="font-size:12px;color:var(--muted);margin-bottom:4px">'+(uno?lab(AT.d):'Del '+lab(AT.d)+' al '+lab(AT.h))+' · toca un vendedor para ver sus clientes</div>';
+  var fila=function(v){
+    var o=D[v],n=cnt(o.cl),e=cnt(o.edit),on=AT.vend===v;
+    var r='<div data-atv="'+esc(v)+'" onclick="atVend(this.getAttribute(\'data-atv\'))" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid #f0f0f0"><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700;color:#111">'+(on?'▾ ':'▸ ')+esc(v)+'</div>'
+      +(e?'<div style="font-size:12px;color:#b45309;margin-top:1px">+'+e+(e===1?' ficha editada':' fichas editadas')+' sin anotar seguimiento</div>':'')
+      +'</div><div style="font-size:24px;font-weight:800;color:'+(n?'#16a34a':'#94a3b8')+'">'+n+'</div></div>';
+    if(on){
+      var l=Object.keys(o.cl).map(function(k){return o.cl[k];}).sort(function(a,b){return b.ts-a.ts;});
+      r+='<div style="background:#f8fafc;border-radius:8px;padding:4px 10px;margin:4px 0 8px">'+(l.length?l.slice(0,150).map(function(x){
+        return '<div data-id="'+esc(x.cl.id)+'" onclick="atAbrir(this.getAttribute(\'data-id\'))" style="cursor:pointer;padding:8px 0;border-bottom:1px solid #e5e7eb"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><b style="min-width:0;overflow-wrap:anywhere">'+esc(x.cl.nombre||'Cliente')+'</b><span style="color:#64748b;font-size:12px;white-space:nowrap">'+(uno?'':x.f.slice(0,5)+' ')+esc(x.hora)+'</span></div><div style="font-size:12px;color:#475569;margin-top:2px;overflow-wrap:anywhere">'+esc(String(x.txt).substring(0,110))+'</div></div>';}).join('')
+        +(l.length>150?'<div style="font-size:12px;color:#64748b;padding:8px 0">Se muestran los 150 más recientes de '+l.length+'.</div>':'')
+        :'<div style="font-size:12px;color:#64748b;padding:8px 0">Sin seguimientos ni presupuestos anotados en estas fechas.</div>')+'</div>';
+    }
+    return r;
+  };
+  h+=pr.map(fila).join('');
+  if(otros.length)h+='<div style="font-size:12px;font-weight:700;color:#475569;margin:14px 0 2px">Otros usuarios</div>'+otros.map(fila).join('');
+  // Detalle día por día (hasta un mes)
+  var dias=[];for(var d=new Date(AT.d);d<=AT.h&&dias.length<32;d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1))dias.push(d);
+  if(!uno&&dias.length<=31){
+    h+='<div style="font-size:12px;font-weight:700;color:#475569;margin:16px 0 4px">Día por día</div><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="border-bottom:2px solid #111"><th style="text-align:left;padding:6px 2px">Día</th>'+pr.map(function(v){return '<th style="text-align:right;padding:6px 2px">'+esc(v.split(' ')[0])+'</th>';}).join('')+'</tr></thead><tbody>'
+      +dias.map(function(x){return '<tr style="border-bottom:1px solid #eee"><td style="padding:6px 2px">'+lab(x)+'</td>'+pr.map(function(v){return '<td style="text-align:right;padding:6px 2px;font-weight:600">'+cnt(D[v].dias[x.getTime()]||{})+'</td>';}).join('')+'</tr>';}).join('')
+      +'</tbody></table><div style="font-size:12px;color:#64748b;margin-top:6px">El total de arriba cuenta cada cliente una sola vez, aunque lo hayan atendido varios días.</div>';
+  }
+  return h+'<div style="font-size:12px;color:#64748b;margin-top:10px">Cuenta clientes distintos con seguimiento, resultado o presupuesto registrado. Si el vendedor habló con el cliente por WhatsApp y no lo anotó, no aparece.</div>';
+}
 // ═══════════════════════════════════════════════════════════
 // REPORTE POR CAMPAÑA DE META (Cotizar › Estadísticas › 📢 Campañas Meta)
 // Por cada anuncio: leads, prospectos reales, presupuestos, ventas, monto
@@ -10266,6 +10375,7 @@ async function cargarDatos(){
     // Cambios hechos aquí mismo: la pantalla ya los muestra; redibujar todo era lo que la ponía lenta.
     if(cs.metadata&&cs.metadata.hasPendingWrites)return;
     if(TAB==='ventas')programarRerender();
+    atRefrescar();   // Estadísticas › Atendidos se actualiza solo
   },function(e){console.error('Escucha de clientes:',e);});
 
   fs.onSnapshot(fs.doc(_db,'veoyoca','data'),function(snap){
