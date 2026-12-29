@@ -1593,7 +1593,7 @@ function cot_copiar(btn){var msg=decodeURIComponent(btn.getAttribute('data-msg')
  * PRESUPUESTADOR (documento formal al cliente) — con número de control,
  * IVA 16%, PDF y texto. Encabezado: VITRINAS ESTANTES DE OCCIDENTE Y ORIENTE.
  * ═══════════════════════════════════════════════════════════════ */
-var APP_VERSION='v161 · Estadísticas › Atendidos: clientes que atendió cada vendedor, por fecha';
+var APP_VERSION='v162 · Campañas Meta: los leads de Arizon sin campaña aparte de los de otro origen, con su primer mensaje';
 // ===== AUTO-ACTUALIZACIÓN: si hay una versión nueva publicada, recarga sola =====
 // (en iPhone la app instalada queda abierta en memoria y no toma los cambios)
 (function(){
@@ -2989,7 +2989,22 @@ function campGuardarLista(){
 //  1) números: cuántos escribieron según Meta y cuántos dieron su número (entraron al CRM)
 //  2) cierres: cuántos de esos clientes compraron
 // La campaña de cada cliente la pone el servidor según el primer mensaje de Arizon.
-function campRankingHTML(arr,SIN,hayMeta,titulo){
+// Lead que creó el servidor con lo que manda Arizon (/lead-instagram crea los id "ig...").
+function campEsLeadArizon(cl){return !!cl&&(String(cl.id||'').indexOf('ig')===0||Array.isArray(cl.leadCampos));}
+// Lista de los leads de Arizon sin campaña, con el inicio de su primer mensaje, para ver qué texto no se reconoce.
+function campSinCampanaHTML(l){
+  if(!l||!l.length)return '';
+  var filas=l.slice().sort(function(a,b){return _creacionTS(b)-_creacionTS(a);}).slice(0,40).map(function(cl){
+    var t=String(cl.primerMensaje||cl.notas||'').replace(/^Lead capturado por [A-Z]+\.?\s*/i,'').replace(/\s+/g,' ').trim();
+    var d=new Date(_creacionTS(cl));
+    return '<div style="border-top:1px solid #eee;padding:5px 0"><span style="color:#64748b">'+d.getDate()+'/'+(d.getMonth()+1)+'</span> · <b>'+esc(cl.nombre||'')+'</b>'
+      +(Array.isArray(cl.leadCampos)&&cl.leadCampos.length?' <span style="font-size:10px;color:#94a3b8">(Arizon mandó: '+esc(cl.leadCampos.join(', '))+')</span>':'')
+      +'<div style="color:#334155">'+(t?'“'+esc(t.substring(0,180))+(t.length>180?'…':'')+'”':'<i>sin texto: Arizon no mandó el primer mensaje</i>')+'</div></div>';
+  }).join('');
+  return '<details style="margin-top:10px;font-size:12px"><summary style="cursor:pointer;font-weight:700">🔎 Ver el primer mensaje de los '+l.length+' lead'+(l.length===1?'':'s')+' de Arizon sin campaña</summary>'
+    +'<div style="font-size:11px;color:var(--muted);margin:4px 0 6px">Si un texto se repite y es de una campaña, hay que agregar su frase. Si sale sin texto, Arizon no lo está mandando en las notas.</div>'+filas+'</details>';
+}
+function campRankingHTML(arr,SIN,hayMeta,titulo,otrosSin){
   var rows=arr.filter(function(f){return f.nombre!==SIN&&(f.n>0||f.mc>0);});
   var sinF=arr.filter(function(f){return f.nombre===SIN;})[0];
   var box='background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto';
@@ -2997,7 +3012,9 @@ function campRankingHTML(arr,SIN,hayMeta,titulo){
   var tab='<table style="width:100%;border-collapse:collapse;font-size:12px;min-width:560px"><thead><tr style="text-align:left;border-bottom:2px solid #111">';
   var med=function(i){return i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1)+'.';};
   var pct=function(a,b){return b?Math.round(a*100/b)+'%':'—';};
-  var sinTxt=(sinF&&sinF.n)?'<div style="font-size:11px;color:#94a3b8;margin-top:6px">Además entraron '+sinF.n+' cliente'+(sinF.n===1?'':'s')+' sin campaña (de antes del cambio o con un mensaje de Arizon que no está en la lista).</div>':'';
+  var sinTxt=((sinF&&sinF.n)||otrosSin)?'<div style="font-size:11px;color:#94a3b8;margin-top:6px">'
+    +((sinF&&sinF.n)?'Además entraron '+sinF.n+' lead'+(sinF.n===1?'':'s')+' de Arizon sin campaña (su primer mensaje no tiene ninguna frase de la lista; abajo se ven). ':'')
+    +(otrosSin?otrosSin+' cliente'+(otrosSin===1?'':'s')+' más entraron por otro origen (WhatsApp, presupuestos, visitas o a mano).':'')+'</div>':'';
   // 1) Números
   var h='<div style="'+box+'"><div style="font-size:14px;font-weight:700;margin-bottom:4px">📞 ¿Qué campaña trae más números? — '+esc(titulo)+'</div>';
   h+='<div style="font-size:12px;color:var(--muted);margin-bottom:8px"><b>Escribieron:</b> personas que escribieron desde el anuncio, según Meta. <b>Dieron su número:</b> clientes de esa campaña que entraron al CRM. Va de la que más números trae a la que menos.</div>';
@@ -3056,8 +3073,12 @@ function campPanelHTML(){
   var lista=campLista(),filas={},orden=[];
   lista.forEach(function(x){filas[x.nombre]={nombre:x.nombre,codigo:x.codigo||'',ent:x,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0};orden.push(x.nombre);});
   var SIN='SIN CAMPAÑA';
+  // Solo los leads que manda Arizon (id "ig...") pueden quedar "sin campaña". Los clientes de otro
+  // origen (WhatsApp, presupuestos, visitas, a mano) sin campaña se cuentan aparte, no como fallas.
+  var otrosSin=0,igSin=[];
   cls.forEach(function(cl){
-    var nom=campNombre(cl)||SIN;
+    var nom=campNombre(cl);
+    if(!nom){if(!campEsLeadArizon(cl)){otrosSin++;return;}nom=SIN;igSin.push(cl);}
     if(!filas[nom]){filas[nom]={nombre:nom,codigo:'',ent:null,n:0,pro:0,pre:0,ven:0,monto:0,ads:{},camps:{},mg:0,mc:0,mv:0};orden.push(nom);}
     var f=filas[nom];f.n++;
     if(cl.adId)f.ads[String(cl.adId)]=1;if(cl.campaignId)f.camps[String(cl.campaignId)]=1;
@@ -3086,7 +3107,7 @@ function campPanelHTML(){
   var mon=(meta&&meta.moneda&&meta.moneda!=='USD')?' '+meta.moneda:' $';
   var tot={n:0,pro:0,pre:0,ven:0,monto:0,gasto:0,mc:0,mv:0,mg:0};
   var th='padding:6px 4px;text-align:right;white-space:nowrap';
-  var h=campResumenHTML()+campRankingHTML(arr,SIN,hayMeta,titulo)+'<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
+  var h=campResumenHTML()+campRankingHTML(arr,SIN,hayMeta,titulo,otrosSin)+'<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
   h+='<div style="font-size:14px;font-weight:700;margin-bottom:4px">📢 Campañas de Meta — '+esc(titulo)+'</div>';
   var mEst=CAMP_VEND?'El gasto de Meta se ve con todos los vendedores.':!meta?'':meta.estado==='cargando'?'Trayendo el gasto de Meta…':meta.estado==='error'?'No se pudo traer el gasto de Meta ('+meta.error+'). Puedes escribirlo a mano viendo una semana.':'Gasto traído de Meta para este periodo.';
   if(mEst)h+='<div style="font-size:11px;color:'+(meta&&meta.estado==='error'?'#b45309':'#64748b')+';margin-bottom:4px">'+esc(mEst)+'</div>';
@@ -3130,7 +3151,9 @@ function campPanelHTML(){
     +'<b>Prospecto real:</b> respondió y mostró interés (Potencial, Interesado, A cotizar, con presupuesto, en negociación o compró). '
     +'<b>Ventas:</b> clientes en CERRADO o Compró. <b>Monto vendido:</b> base imponible de sus pedidos. <b>Cierre:</b> ventas ÷ leads. '
     +(hayMeta?'<b>Contactos nuevos:</b> personas que escribieron por primera vez desde el anuncio, según Meta; la tabla va del menor al mayor costo por contacto. <b>Gasto Meta:</b> lo gastado en Meta en ese periodo, sumado por anuncio. Si una campaña no aparece en Meta, puedes escribirlo a mano viendo una semana. ':puedeGasto?'Escribe lo gastado en Meta esa semana en cada campaña para ver el costo por prospecto y por venta. ':'El gasto se ve con todos los vendedores. ')
-    +'<b>Sin campaña:</b> leads que no traen el código ni un ID de anuncio cargado abajo.</div>';
+    +'<b>Sin campaña:</b> leads de Arizon cuyo primer mensaje no tiene la frase de ninguna campaña (ni código ni ID de anuncio).'
+    +(otrosSin?' Además entraron '+otrosSin+' cliente'+(otrosSin===1?'':'s')+' de otro origen (WhatsApp, presupuestos, visitas o a mano) que no cuentan en esta tabla.':'')+'</div>';
+  h+=campSinCampanaHTML(igSin);
   h+='</div>';
   // ── Lista de campañas (códigos, nombres e IDs de anuncio)
   h+='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:14px;overflow:auto">';
